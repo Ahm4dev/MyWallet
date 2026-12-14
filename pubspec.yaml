@@ -1,0 +1,46 @@
+name: mywallet_flutter
+description: Native Flutter migration of MyWallet 2.6.138
+publish_to: none
+version: 3.0.27+427
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: 0.19.0
+  flutter_svg: 2.0.10+1
+  path_provider: 2.1.4
+  file_picker: 8.1.4
+  share_plus: 10.1.2
+  crypto: 3.0.6
+  cryptography: 2.7.0
+  local_auth: 2.3.0
+  excel: 4.0.6
+  archive: 3.6.1
+  xml: 6.5.0
+  speech_to_text: 7.0.0
+  flutter_local_notifications: 17.2.4
+  timezone: 0.9.4
+dev_dependencies:
+  local_auth_platform_interface: 1.0.10
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 4.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/reference/
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/Cairo-400.ttf
+          weight: 400
+        - asset: assets/Cairo-600.ttf
+          weight: 600
+        - asset: assets/Cairo-700.ttf
+          weight: 700
+        - asset: assets/Cairo-800.ttf
+          weight: 800

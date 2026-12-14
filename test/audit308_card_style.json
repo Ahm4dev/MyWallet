@@ -1,0 +1,8 @@
+{
+  "classes": "card hero bh budget-month-summary",
+  "radius": "14px",
+  "padding": "14px 16px",
+  "background": "rgba(0, 0, 0, 0)",
+  "gradient": "linear-gradient(135deg, rgb(15, 118, 110), rgb(17, 94, 89))",
+  "border": "0px"
+}

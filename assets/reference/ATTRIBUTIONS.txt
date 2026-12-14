@@ -1,0 +1,6 @@
+MyWallet account logo assets
+Reference-app logos and currency SVGs are preserved from the user-provided original application.
+Supplemental assets, unmodified:
+Egypt Post (author Egypt Post): https://commons.wikimedia.org/wiki/File:EGYPT_POST.svg — public-domain logo; trademarks remain with their owners.
+Mada (author Mada): https://commons.wikimedia.org/wiki/File:Mada_Logo.svg — public-domain logo; trademarks remain with their owners.
+BLOM Bank (author BLOM Bank): https://commons.wikimedia.org/wiki/File:Blom_logo.jpg — CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ ; original unmodified JPEG.

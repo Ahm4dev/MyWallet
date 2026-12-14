@@ -1,0 +1,42 @@
+[
+  {
+    "width": 337,
+    "height": 10,
+    "border": "6px",
+    "background": "rgba(255, 255, 255, 0.2)",
+    "fraction": 0.3087885985748218,
+    "color": "pri"
+  },
+  {
+    "width": 317,
+    "height": 8,
+    "border": "99px",
+    "background": "rgb(226, 232, 240)",
+    "fraction": 1.0,
+    "color": "out"
+  },
+  {
+    "width": 317,
+    "height": 8,
+    "border": "99px",
+    "background": "rgb(226, 232, 240)",
+    "fraction": 0.9090909090909091,
+    "color": "warn"
+  },
+  {
+    "width": 317,
+    "height": 8,
+    "border": "99px",
+    "background": "rgb(226, 232, 240)",
+    "fraction": 1.0,
+    "color": "in"
+  },
+  {
+    "width": 317,
+    "height": 8,
+    "border": "99px",
+    "background": "rgb(226, 232, 240)",
+    "fraction": 0.0,
+    "color": "in"
+  }
+]

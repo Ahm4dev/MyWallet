@@ -1,0 +1,2053 @@
+{
+  "asOf": "2026-12-10T12:00:00",
+  "input": {
+    "v": 5,
+    "base": "USD",
+    "on": [
+      "USD"
+    ],
+    "theme": "light",
+    "pal": "",
+    "lang": "ar",
+    "nfmt": "arabic",
+    "setup": 1,
+    "gold": {
+      "c": "USD",
+      "p": 100
+    },
+    "upd": 0,
+    "src": "لم يتم التحديث بعد",
+    "rates": {
+      "USD": 1,
+      "EGP": 50,
+      "SAR": 3.75,
+      "KWD": 0.307,
+      "JPY": 150
+    },
+    "accs": [
+      {
+        "id": "a",
+        "name": "Cash",
+        "type": "cash",
+        "cur": "USD",
+        "open": 500000
+      },
+      {
+        "id": "b",
+        "name": "Bank",
+        "type": "bank",
+        "cur": "USD",
+        "open": 500000,
+        "savingsReserve": 150000
+      },
+      {
+        "id": "eg",
+        "name": "Egypt",
+        "type": "bank",
+        "cur": "EGP",
+        "open": 500000
+      },
+      {
+        "id": "g",
+        "name": "Gold",
+        "type": "gold",
+        "cur": "USD",
+        "open": 0,
+        "lots": [
+          {
+            "id": "lot",
+            "d": "2026-10-01",
+            "g": 5,
+            "k": 24,
+            "p": 100,
+            "oc": {
+              "c": "USD",
+              "p": 100
+            },
+            "bx": {
+              "b": "USD",
+              "r": 1
+            },
+            "sales": []
+          }
+        ]
+      }
+    ],
+    "tx": [
+      {
+        "id": "hist1",
+        "type": "out",
+        "acc": "a",
+        "cur": "USD",
+        "amt": 10001,
+        "cat": "أخرى",
+        "date": "2026-11-03",
+        "note": "history",
+        "tm": "",
+        "av": 10001,
+        "x": {
+          "b": "USD",
+          "r": 1,
+          "u": 1,
+          "t": 1796893200000,
+          "estimated": 1,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      {
+        "id": "hist3",
+        "type": "out",
+        "acc": "a",
+        "cur": "USD",
+        "amt": 30003,
+        "cat": "أخرى",
+        "date": "2026-09-03",
+        "note": "history",
+        "tm": "",
+        "av": 30003,
+        "x": {
+          "b": "USD",
+          "r": 1,
+          "u": 1,
+          "t": 1796893200000,
+          "estimated": 1,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      }
+    ],
+    "bud": [],
+    "goals": [
+      {
+        "id": "goal1",
+        "name": "هدف الادخار",
+        "cur": "USD",
+        "target": 100000,
+        "saved": 30000,
+        "date": "2027-06-01",
+        "note": "ملاحظة الهدف",
+        "allocationMode": "manual"
+      }
+    ],
+    "notes": [
+      {
+        "id": "note1",
+        "title": "خطة الشهر",
+        "body": "تنظيم المصروفات ومراجعة الأهداف\nالاحتفاظ بمبلغ للطوارئ",
+        "pin": 1,
+        "upd": 1796850000000
+      }
+    ],
+    "tasks": [
+      {
+        "id": "task1",
+        "t": "مراجعة موازنة الشهر",
+        "n": "مراجعة المصروفات والإيرادات",
+        "due": "2026-12-10",
+        "tm": "18:00",
+        "d": 0,
+        "ts": 1796850000000,
+        "dts": 0,
+        "src": ""
+      }
+    ],
+    "cat": [
+      {
+        "t": "out",
+        "n": "بقالة وسوبر ماركت",
+        "i": "🛒"
+      },
+      {
+        "t": "out",
+        "n": "مطاعم وكافيهات",
+        "i": "🍽️"
+      },
+      {
+        "t": "out",
+        "n": "مصروف المنزل",
+        "i": "🏡"
+      },
+      {
+        "t": "out",
+        "n": "مواصلات",
+        "i": "🚗"
+      },
+      {
+        "t": "out",
+        "n": "فواتير",
+        "i": "🧾"
+      },
+      {
+        "t": "out",
+        "n": "إيجار",
+        "i": "🏠"
+      },
+      {
+        "t": "out",
+        "n": "تسوق",
+        "i": "🛍️"
+      },
+      {
+        "t": "out",
+        "n": "صحة",
+        "i": "💊"
+      },
+      {
+        "t": "out",
+        "n": "تأمينات",
+        "i": "📋"
+      },
+      {
+        "t": "out",
+        "n": "ترفيه",
+        "i": "🎬"
+      },
+      {
+        "t": "out",
+        "n": "تعليم",
+        "i": "🎓"
+      },
+      {
+        "t": "out",
+        "n": "اتصالات",
+        "i": "📱"
+      },
+      {
+        "t": "out",
+        "n": "ملابس",
+        "i": "👕"
+      },
+      {
+        "t": "out",
+        "n": "هدايا",
+        "i": "🎁"
+      },
+      {
+        "t": "out",
+        "n": "سفر",
+        "i": "✈️"
+      },
+      {
+        "t": "out",
+        "n": "عائلة",
+        "i": "👨‍👩‍👧"
+      },
+      {
+        "t": "out",
+        "n": "صيانة",
+        "i": "🛠️"
+      },
+      {
+        "t": "out",
+        "n": "اشتراكات",
+        "i": "🔁"
+      },
+      {
+        "t": "out",
+        "n": "زكاة وصدقات",
+        "i": "🕌"
+      },
+      {
+        "t": "out",
+        "n": "مصروفات بنكية",
+        "i": "🏧"
+      },
+      {
+        "t": "out",
+        "n": "أخرى",
+        "i": "📦"
+      },
+      {
+        "t": "in",
+        "n": "راتب",
+        "i": "💼"
+      },
+      {
+        "t": "in",
+        "n": "أعمال حرة",
+        "i": "💻"
+      },
+      {
+        "t": "in",
+        "n": "استثمار",
+        "i": "📈"
+      },
+      {
+        "t": "in",
+        "n": "إيجارات",
+        "i": "🏘️"
+      },
+      {
+        "t": "in",
+        "n": "مكافأة",
+        "i": "🏆"
+      },
+      {
+        "t": "in",
+        "n": "هدايا",
+        "i": "🎁"
+      },
+      {
+        "t": "in",
+        "n": "مبيعات",
+        "i": "🛒"
+      },
+      {
+        "t": "in",
+        "n": "استرداد",
+        "i": "💸"
+      },
+      {
+        "t": "in",
+        "n": "أخرى",
+        "i": "📦"
+      }
+    ],
+    "lastCat": {
+      "in": "أخرى",
+      "out": "أخرى"
+    },
+    "al": {
+      "r": {},
+      "d": {}
+    },
+    "nf": [],
+    "ui": 15,
+    "sf": "auto",
+    "sg": "auto",
+    "ghs": "auto",
+    "gu": 0.5,
+    "ghui": 15,
+    "rec": [],
+    "debts": [],
+    "vc": {
+      "cont": 0,
+      "mode": "auto",
+      "lang": "ar-EG",
+      "speak": 1,
+      "auto": 0
+    },
+    "hide": 0,
+    "hbar": "inc",
+    "bc": {
+      "ex": 0,
+      "dm": 0
+    },
+    "home": [
+      {
+        "k": "hero",
+        "on": 1
+      },
+      {
+        "k": "acc",
+        "on": 1
+      },
+      {
+        "k": "debt",
+        "on": 1
+      },
+      {
+        "k": "month",
+        "on": 1
+      },
+      {
+        "k": "mkt",
+        "on": 1
+      }
+    ],
+    "rcn": [],
+    "accCols": [],
+    "live": 0,
+    "cbk": 1,
+    "insc": 1,
+    "hmc": 1,
+    "pe": []
+  },
+  "cases": [
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "SAR",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "469.21",
+        "saved": "112.76"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "SAR",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "0",
+        "saved": "112.76"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "SAR",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "",
+        "saved": "112.76"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "JPY",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "18768",
+        "saved": "4510"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "JPY",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "0",
+        "saved": "4510"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "JPY",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "",
+        "saved": "4510"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "KWD",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "38.413",
+        "saved": "9.231"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "KWD",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "0",
+        "saved": "9.231"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "KWD",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "",
+        "saved": "9.231"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "GBP",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "USD",
+        "target": "125.12345",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "GBP",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "USD",
+        "target": "0",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "USD",
+      "to": "GBP",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "USD",
+        "target": "",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "SAR",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "1528.38",
+        "saved": "367.28"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "SAR",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "0",
+        "saved": "367.28"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "SAR",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "",
+        "saved": "367.28"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "JPY",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "61135",
+        "saved": "14691"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "JPY",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "0",
+        "saved": "14691"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "JPY",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "",
+        "saved": "14691"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "KWD",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "125.12345",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "KWD",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "0",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "KWD",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "GBP",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "125.12345",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "GBP",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "0",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "KWD",
+      "to": "GBP",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "SAR",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "3.13",
+        "saved": "0.75"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "SAR",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "0",
+        "saved": "0.75"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "SAR",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "SAR",
+        "target": "",
+        "saved": "0.75"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "JPY",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "125.12345",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "JPY",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "0",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "JPY",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "KWD",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "0.256",
+        "saved": "0.062"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "KWD",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "0",
+        "saved": "0.062"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "KWD",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "KWD",
+        "target": "",
+        "saved": "0.062"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "GBP",
+      "values": {
+        "target": "125.12345",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "125.12345",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "GBP",
+      "values": {
+        "target": "0",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "0",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "convert",
+      "from": "JPY",
+      "to": "GBP",
+      "values": {
+        "target": "",
+        "saved": "30.0678"
+      },
+      "expected": {
+        "cur": "JPY",
+        "target": "",
+        "saved": "30.0678"
+      }
+    },
+    {
+      "op": "suggestion",
+      "period": "m",
+      "cur": "USD",
+      "expected": {
+        "average": 20002,
+        "amount": "200.02"
+      }
+    },
+    {
+      "op": "suggestion",
+      "period": "m",
+      "cur": "JPY",
+      "expected": {
+        "average": 20002,
+        "amount": "30003"
+      }
+    },
+    {
+      "op": "suggestion",
+      "period": "m",
+      "cur": "KWD",
+      "expected": {
+        "average": 20002,
+        "amount": "61.406"
+      }
+    },
+    {
+      "op": "suggestion",
+      "period": "d",
+      "cur": "USD",
+      "expected": {
+        "average": 20002,
+        "amount": "6.45"
+      }
+    },
+    {
+      "op": "suggestion",
+      "period": "d",
+      "cur": "JPY",
+      "expected": {
+        "average": 20002,
+        "amount": "968"
+      }
+    },
+    {
+      "op": "suggestion",
+      "period": "d",
+      "cur": "KWD",
+      "expected": {
+        "average": 20002,
+        "amount": "1.981"
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 24,
+      "cur": "USD",
+      "price": "987.654",
+      "expected": {
+        "p": 987.654,
+        "oc": {
+          "p": 987.654,
+          "c": "USD"
+        },
+        "equivalent": 1,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 24,
+      "cur": "KWD",
+      "price": "987.654",
+      "expected": {
+        "p": 3217.114006514658,
+        "oc": {
+          "p": 987.654,
+          "c": "KWD"
+        },
+        "equivalent": 1,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 24,
+      "cur": "JPY",
+      "price": "987.654",
+      "expected": {
+        "p": 6.58436,
+        "oc": {
+          "p": 987.654,
+          "c": "JPY"
+        },
+        "equivalent": 1,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 22,
+      "cur": "USD",
+      "price": "1077.44072727",
+      "expected": {
+        "p": 1077.44072727,
+        "oc": {
+          "p": 1077.44072727,
+          "c": "USD"
+        },
+        "equivalent": 0.9166666666666666,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 22,
+      "cur": "KWD",
+      "price": "1077.44072727",
+      "expected": {
+        "p": 3509.578916188925,
+        "oc": {
+          "p": 1077.44072727,
+          "c": "KWD"
+        },
+        "equivalent": 0.9166666666666666,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 22,
+      "cur": "JPY",
+      "price": "1077.44072727",
+      "expected": {
+        "p": 7.1829381818,
+        "oc": {
+          "p": 1077.44072727,
+          "c": "JPY"
+        },
+        "equivalent": 0.9166666666666666,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 21,
+      "cur": "USD",
+      "price": "1128.74742857",
+      "expected": {
+        "p": 1128.74742857,
+        "oc": {
+          "p": 1128.74742857,
+          "c": "USD"
+        },
+        "equivalent": 0.875,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 21,
+      "cur": "KWD",
+      "price": "1128.74742857",
+      "expected": {
+        "p": 3676.7017217263847,
+        "oc": {
+          "p": 1128.74742857,
+          "c": "KWD"
+        },
+        "equivalent": 0.875,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 21,
+      "cur": "JPY",
+      "price": "1128.74742857",
+      "expected": {
+        "p": 7.524982857133334,
+        "oc": {
+          "p": 1128.74742857,
+          "c": "JPY"
+        },
+        "equivalent": 0.875,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 18,
+      "cur": "USD",
+      "price": "1316.872",
+      "expected": {
+        "p": 1316.872,
+        "oc": {
+          "p": 1316.872,
+          "c": "USD"
+        },
+        "equivalent": 0.75,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 18,
+      "cur": "KWD",
+      "price": "1316.872",
+      "expected": {
+        "p": 4289.485342019544,
+        "oc": {
+          "p": 1316.872,
+          "c": "KWD"
+        },
+        "equivalent": 0.75,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "1",
+      "karat": 18,
+      "cur": "JPY",
+      "price": "1316.872",
+      "expected": {
+        "p": 8.779146666666668,
+        "oc": {
+          "p": 1316.872,
+          "c": "JPY"
+        },
+        "equivalent": 0.75,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 24,
+      "cur": "USD",
+      "price": "138.64826734",
+      "expected": {
+        "p": 138.64826734,
+        "oc": {
+          "p": 138.64826734,
+          "c": "USD"
+        },
+        "equivalent": 7.123450000000001,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 24,
+      "cur": "KWD",
+      "price": "138.64826734",
+      "expected": {
+        "p": 451.62302065146577,
+        "oc": {
+          "p": 138.64826734,
+          "c": "KWD"
+        },
+        "equivalent": 7.123450000000001,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 24,
+      "cur": "JPY",
+      "price": "138.64826734",
+      "expected": {
+        "p": 0.9243217822666666,
+        "oc": {
+          "p": 138.64826734,
+          "c": "JPY"
+        },
+        "equivalent": 7.123450000000001,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 22,
+      "cur": "USD",
+      "price": "151.25265528",
+      "expected": {
+        "p": 151.25265528,
+        "oc": {
+          "p": 151.25265528,
+          "c": "USD"
+        },
+        "equivalent": 6.529829166666667,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 22,
+      "cur": "KWD",
+      "price": "151.25265528",
+      "expected": {
+        "p": 492.67965889250814,
+        "oc": {
+          "p": 151.25265528,
+          "c": "KWD"
+        },
+        "equivalent": 6.529829166666667,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 22,
+      "cur": "JPY",
+      "price": "151.25265528",
+      "expected": {
+        "p": 1.0083510352,
+        "oc": {
+          "p": 151.25265528,
+          "c": "JPY"
+        },
+        "equivalent": 6.529829166666667,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 21,
+      "cur": "USD",
+      "price": "158.45516268",
+      "expected": {
+        "p": 158.45516268,
+        "oc": {
+          "p": 158.45516268,
+          "c": "USD"
+        },
+        "equivalent": 6.23301875,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 21,
+      "cur": "KWD",
+      "price": "158.45516268",
+      "expected": {
+        "p": 516.14059504886,
+        "oc": {
+          "p": 158.45516268,
+          "c": "KWD"
+        },
+        "equivalent": 6.23301875,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 21,
+      "cur": "JPY",
+      "price": "158.45516268",
+      "expected": {
+        "p": 1.0563677512,
+        "oc": {
+          "p": 158.45516268,
+          "c": "JPY"
+        },
+        "equivalent": 6.23301875,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 18,
+      "cur": "USD",
+      "price": "184.86435646",
+      "expected": {
+        "p": 184.86435646,
+        "oc": {
+          "p": 184.86435646,
+          "c": "USD"
+        },
+        "equivalent": 5.3425875000000005,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 18,
+      "cur": "KWD",
+      "price": "184.86435646",
+      "expected": {
+        "p": 602.1640275570034,
+        "oc": {
+          "p": 184.86435646,
+          "c": "KWD"
+        },
+        "equivalent": 5.3425875000000005,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "7.12345",
+      "karat": 18,
+      "cur": "JPY",
+      "price": "184.86435646",
+      "expected": {
+        "p": 1.2324290430666667,
+        "oc": {
+          "p": 184.86435646,
+          "c": "JPY"
+        },
+        "equivalent": 5.3425875000000005,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 24,
+      "cur": "USD",
+      "price": "49.3827",
+      "expected": {
+        "p": 49.3827,
+        "oc": {
+          "p": 49.3827,
+          "c": "USD"
+        },
+        "equivalent": 20,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 24,
+      "cur": "KWD",
+      "price": "49.3827",
+      "expected": {
+        "p": 160.8557003257329,
+        "oc": {
+          "p": 49.3827,
+          "c": "KWD"
+        },
+        "equivalent": 20,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 24,
+      "cur": "JPY",
+      "price": "49.3827",
+      "expected": {
+        "p": 0.329218,
+        "oc": {
+          "p": 49.3827,
+          "c": "JPY"
+        },
+        "equivalent": 20,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 22,
+      "cur": "USD",
+      "price": "53.87203636",
+      "expected": {
+        "p": 53.87203636,
+        "oc": {
+          "p": 53.87203636,
+          "c": "USD"
+        },
+        "equivalent": 18.333333333333332,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 22,
+      "cur": "KWD",
+      "price": "53.87203636",
+      "expected": {
+        "p": 175.4789457980456,
+        "oc": {
+          "p": 53.87203636,
+          "c": "KWD"
+        },
+        "equivalent": 18.333333333333332,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 22,
+      "cur": "JPY",
+      "price": "53.87203636",
+      "expected": {
+        "p": 0.3591469090666667,
+        "oc": {
+          "p": 53.87203636,
+          "c": "JPY"
+        },
+        "equivalent": 18.333333333333332,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 21,
+      "cur": "USD",
+      "price": "56.43737143",
+      "expected": {
+        "p": 56.43737143,
+        "oc": {
+          "p": 56.43737143,
+          "c": "USD"
+        },
+        "equivalent": 17.5,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 21,
+      "cur": "KWD",
+      "price": "56.43737143",
+      "expected": {
+        "p": 183.8350860912052,
+        "oc": {
+          "p": 56.43737143,
+          "c": "KWD"
+        },
+        "equivalent": 17.5,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 21,
+      "cur": "JPY",
+      "price": "56.43737143",
+      "expected": {
+        "p": 0.37624914286666666,
+        "oc": {
+          "p": 56.43737143,
+          "c": "JPY"
+        },
+        "equivalent": 17.5,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 18,
+      "cur": "USD",
+      "price": "65.8436",
+      "expected": {
+        "p": 65.8436,
+        "oc": {
+          "p": 65.8436,
+          "c": "USD"
+        },
+        "equivalent": 15,
+        "cost": 98765
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 18,
+      "cur": "KWD",
+      "price": "65.8436",
+      "expected": {
+        "p": 214.4742671009772,
+        "oc": {
+          "p": 65.8436,
+          "c": "KWD"
+        },
+        "equivalent": 15,
+        "cost": 98765.4
+      }
+    },
+    {
+      "op": "gold",
+      "grams": "20",
+      "karat": 18,
+      "cur": "JPY",
+      "price": "65.8436",
+      "expected": {
+        "p": 0.4389573333333333,
+        "oc": {
+          "p": 65.8436,
+          "c": "JPY"
+        },
+        "equivalent": 15,
+        "cost": 98800
+      }
+    },
+    {
+      "op": "sale",
+      "lot": {
+        "id": "lot",
+        "d": "2026-10-01",
+        "g": 5,
+        "k": 24,
+        "p": 0,
+        "bx": {
+          "b": "USD",
+          "r": 1
+        },
+        "sales": []
+      },
+      "sale": {
+        "g": 1.12345,
+        "amt": 20000,
+        "cur": "USD",
+        "x": {
+          "b": "USD",
+          "r": 1,
+          "u": 1,
+          "t": 1796893200000,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      "expected": {
+        "cost": null,
+        "remaining": 3.87655,
+        "gain": null,
+        "currency": "USD"
+      }
+    },
+    {
+      "op": "sale",
+      "lot": {
+        "id": "lot",
+        "d": "2026-10-01",
+        "g": 5,
+        "k": 24,
+        "p": 100.123456,
+        "oc": {
+          "c": "USD",
+          "p": 100.123456
+        },
+        "bx": {
+          "b": "USD",
+          "r": 1
+        },
+        "sales": []
+      },
+      "sale": {
+        "g": 1.12345,
+        "amt": 20000,
+        "cur": "USD",
+        "x": {
+          "b": "USD",
+          "r": 1,
+          "u": 1,
+          "t": 1796893200000,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      "expected": {
+        "cost": 11248,
+        "remaining": 3.87655,
+        "gain": 8752,
+        "currency": "USD"
+      }
+    },
+    {
+      "op": "sale",
+      "lot": {
+        "id": "lot",
+        "d": "2026-10-01",
+        "g": 5,
+        "k": 24,
+        "p": 0,
+        "bx": {
+          "b": "USD",
+          "r": 1
+        },
+        "sales": []
+      },
+      "sale": {
+        "g": 1.12345,
+        "amt": 20000,
+        "cur": "EGP",
+        "x": {
+          "b": "USD",
+          "r": 0.02,
+          "u": 0.02,
+          "t": 1796893200000,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      "expected": {
+        "cost": null,
+        "remaining": 3.87655,
+        "gain": null,
+        "currency": "EGP"
+      }
+    },
+    {
+      "op": "sale",
+      "lot": {
+        "id": "lot",
+        "d": "2026-10-01",
+        "g": 5,
+        "k": 24,
+        "p": 100.123456,
+        "oc": {
+          "c": "USD",
+          "p": 100.123456
+        },
+        "bx": {
+          "b": "USD",
+          "r": 1
+        },
+        "sales": []
+      },
+      "sale": {
+        "g": 1.12345,
+        "amt": 20000,
+        "cur": "EGP",
+        "x": {
+          "b": "USD",
+          "r": 0.02,
+          "u": 0.02,
+          "t": 1796893200000,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      "expected": {
+        "cost": 562418,
+        "remaining": 3.87655,
+        "gain": -542418,
+        "currency": "EGP"
+      }
+    },
+    {
+      "op": "sale",
+      "lot": {
+        "id": "lot",
+        "d": "2026-10-01",
+        "g": 5,
+        "k": 24,
+        "p": 0,
+        "bx": {
+          "b": "USD",
+          "r": 1
+        },
+        "sales": []
+      },
+      "sale": {
+        "g": 1.12345,
+        "amt": 20000,
+        "cur": "KWD",
+        "x": {
+          "b": "USD",
+          "r": 3.257328990228013,
+          "u": 3.257328990228013,
+          "t": 1796893200000,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      "expected": {
+        "cost": null,
+        "remaining": 3.87655,
+        "gain": null,
+        "currency": "KWD"
+      }
+    },
+    {
+      "op": "sale",
+      "lot": {
+        "id": "lot",
+        "d": "2026-10-01",
+        "g": 5,
+        "k": 24,
+        "p": 100.123456,
+        "oc": {
+          "c": "USD",
+          "p": 100.123456
+        },
+        "bx": {
+          "b": "USD",
+          "r": 1
+        },
+        "sales": []
+      },
+      "sale": {
+        "g": 1.12345,
+        "amt": 20000,
+        "cur": "KWD",
+        "x": {
+          "b": "USD",
+          "r": 3.257328990228013,
+          "u": 3.257328990228013,
+          "t": 1796893200000,
+          "rates": {
+            "USD": 1,
+            "EGP": 50,
+            "SAR": 3.75,
+            "KWD": 0.307,
+            "JPY": 150
+          }
+        }
+      },
+      "expected": {
+        "cost": 3453.2,
+        "remaining": 3.87655,
+        "gain": 16546.8,
+        "currency": "KWD"
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "USD",
+      "noPrice": false,
+      "edit": false,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 54.12345678,
+          "oc": {
+            "c": "USD",
+            "p": 54.12345678
+          },
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": {
+            "b": "USD",
+            "r": 1
+          }
+        },
+        "tx": {
+          "amt": 33735,
+          "amt2": 33735,
+          "cur": "USD",
+          "acc": "a",
+          "to": "g",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "USD",
+      "noPrice": false,
+      "edit": true,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 54.12345678,
+          "oc": {
+            "c": "USD",
+            "p": 54.12345678
+          },
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": {
+            "b": "USD",
+            "r": 1
+          }
+        },
+        "tx": {
+          "amt": 33735,
+          "amt2": 33735,
+          "cur": "USD",
+          "acc": "a",
+          "to": "g",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "USD",
+      "noPrice": true,
+      "edit": false,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0,
+          "oc": null,
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": null
+        },
+        "tx": null
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "USD",
+      "noPrice": true,
+      "edit": true,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0,
+          "oc": null,
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": null
+        },
+        "tx": null
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "KWD",
+      "noPrice": false,
+      "edit": false,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 176.2979048208469,
+          "oc": {
+            "c": "KWD",
+            "p": 54.12345678
+          },
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": {
+            "b": "USD",
+            "r": 1
+          }
+        },
+        "tx": {
+          "amt": 109887,
+          "amt2": 109887,
+          "cur": "USD",
+          "acc": "a",
+          "to": "g",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "KWD",
+      "noPrice": false,
+      "edit": true,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 176.2979048208469,
+          "oc": {
+            "c": "KWD",
+            "p": 54.12345678
+          },
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": {
+            "b": "USD",
+            "r": 1
+          }
+        },
+        "tx": {
+          "amt": 109887,
+          "amt2": 109887,
+          "cur": "USD",
+          "acc": "a",
+          "to": "g",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "KWD",
+      "noPrice": true,
+      "edit": false,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0,
+          "oc": null,
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": null
+        },
+        "tx": null
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "KWD",
+      "noPrice": true,
+      "edit": true,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0,
+          "oc": null,
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": null
+        },
+        "tx": null
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "JPY",
+      "noPrice": false,
+      "edit": false,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0.36082304519999997,
+          "oc": {
+            "c": "JPY",
+            "p": 54.12345678
+          },
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": {
+            "b": "USD",
+            "r": 1
+          }
+        },
+        "tx": {
+          "amt": 225,
+          "amt2": 225,
+          "cur": "USD",
+          "acc": "a",
+          "to": "g",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "JPY",
+      "noPrice": false,
+      "edit": true,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0.36082304519999997,
+          "oc": {
+            "c": "JPY",
+            "p": 54.12345678
+          },
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": {
+            "b": "USD",
+            "r": 1
+          }
+        },
+        "tx": {
+          "amt": 225,
+          "amt2": 225,
+          "cur": "USD",
+          "acc": "a",
+          "to": "g",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "JPY",
+      "noPrice": true,
+      "edit": false,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0,
+          "oc": null,
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": null
+        },
+        "tx": null
+      }
+    },
+    {
+      "op": "purchase",
+      "cur": "JPY",
+      "noPrice": true,
+      "edit": true,
+      "expected": {
+        "lot": {
+          "g": 7.12345,
+          "k": 21,
+          "p": 0,
+          "oc": null,
+          "n": "سبيكة",
+          "d": "2026-10-01",
+          "bx": null
+        },
+        "tx": null
+      }
+    }
+  ]
+}
