@@ -3994,7 +3994,15 @@ class _HomeState extends State<WalletHome> {
               number: true,
               value: existing == null ? '' : n(existing['amt']) / 100),
           field('acc', 'الحساب', 'Account',
-              options: opts,
+              options: {
+                ...opts,
+                // Expense only (the editor shows them last in the account row):
+                // consume a prepaid balance or accrue a liability.
+                for (final a in w.accounts.where((a) =>
+                    a['arch'] != 1 &&
+                    (a['type'] == 'pre' || a['type'] == 'acr')))
+                  '${a['id']}': '${a['name']} · ${symbol(a['cur'])}'
+              },
               value: existing?['acc'] ??
                   VoiceEngine(w).defaultAccount(w.accounts
                       .where((a) => w.liquid(a) && a['arch'] != 1)
@@ -4083,6 +4091,20 @@ class _HomeState extends State<WalletHome> {
       final v = amount(r['amt']);
       if (v <= 0 || !validDate(r['date'])) {
         throw StateError(tr('راجع المبلغ والتاريخ', 'Check amount and date'));
+      }
+      final ledger = w.account(r['acc']);
+      if (ledger != null && !w.liquid(ledger)) {
+        if (r['type'] != 'out') {
+          throw StateError(tr(
+              'المقدم والمستحق متاحان للمصروف فقط',
+              'Prepaid and accrued accounts are available for expenses only'));
+        }
+        if (ledger['type'] == 'pre' &&
+            existing == null &&
+            v > w.balance(ledger, '${r['date']}') + 1e-6) {
+          throw StateError(tr('رصيد المقدم لا يغطي الاستهلاك',
+              'Prepaid balance does not cover this consumption'));
+        }
       }
       await change(() {
         final t = {

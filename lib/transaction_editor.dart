@@ -82,11 +82,34 @@ class _TransactionEditorState extends State<TransactionEditor> {
               f['value'] == a['id'] &&
               (f['options'] as Map?)?.containsKey(a['id']) == true))
       .toList();
+  /// Prepaid (consumption) and accrued (accrual) accounts, offered only as the
+  /// last choices of the account row when recording an expense.
+  List<Data> get expenseLedgerAccounts => type != 'out'
+      ? const []
+      : w.accounts
+          .where((a) =>
+              a['arch'] != 1 && (a['type'] == 'pre' || a['type'] == 'acr'))
+          .toList();
+  List<Data> get entryAccounts => [
+        ...accounts,
+        ...expenseLedgerAccounts
+            .where((a) => !accounts.any((x) => x['id'] == a['id']))
+      ];
   List<Data> get cats => w.list('cat').where((c) => c['t'] == type).toList();
   void sync([bool rate = true]) {
     final keepOriginalCategory = widget.retainedCategory != null &&
         values['cat'] == widget.retainedCategory &&
         type == widget.fields.firstWhere((f) => f['k'] == 'type')['value'];
+    final selected = account;
+    if (type != 'out' &&
+        selected != null &&
+        !w.liquid(selected) &&
+        !accounts.any((a) => a['id'] == selected['id'])) {
+      final sameCurrency =
+          accounts.where((a) => a['cur'] == selected['cur']).firstOrNull;
+      values['acc'] =
+          (sameCurrency ?? accounts.firstOrNull)?['id'] ?? values['acc'];
+    }
     if (type != 'tr' &&
         !keepOriginalCategory &&
         !cats.any((c) => c['n'] == values['cat']) &&
@@ -177,18 +200,32 @@ class _TransactionEditorState extends State<TransactionEditor> {
   Widget row(String label, Widget child) => entryRow(context, label, child);
 
   Widget accountStrip(String k, {bool filter = false}) => strip([
-        for (final a in accounts.where((a) =>
+        for (final a in (k == 'acc' ? entryAccounts : accounts).where((a) =>
             (k != 'to' || a['id'] != values['acc']) &&
             (!filter || a['cur'] == account?['cur'])))
           chip('${a['name']}', values[k] == a['id'], () => select(k, a['id']),
               leading: EntryGlyph(a),
-              subtitle: DisplayText(
-                  '${VoiceNumber.format(w.balance(a))} ${currencySymbol(a['cur'], english: en)}',
+              subtitle: DisplayText(ledgerSubtitle(a),
                   style: TextStyle(
                       fontSize: 11,
                       height: 1.3,
                       color: ReferencePalette.of(context).muted)))
       ]);
+
+  /// Balance line under an account chip. Prepaid accounts show the balance
+  /// available for consumption; accrued accounts show the accrued liability.
+  String ledgerSubtitle(Data a) {
+    final symbol = currencySymbol(a['cur'], english: en);
+    final balance = w.balance(a);
+    if (type == 'out' && a['type'] == 'pre') {
+      return '${tr('استهلاك', 'Consumption')} · ${VoiceNumber.format(balance)} $symbol';
+    }
+    if (type == 'out' && a['type'] == 'acr') {
+      return '${tr('استحقاق', 'Accrual')} · ${VoiceNumber.format(-balance)} $symbol';
+    }
+    return '${VoiceNumber.format(balance)} $symbol';
+  }
+
   Widget number(String k, {bool large = false}) => EntryAmountBox(
       currency: '${(k == 'amt2' ? destination : account)?['cur'] ?? w.base}',
       english: en,
@@ -394,7 +431,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                         row(
                                             tr('العملة', 'Currency'),
                                             strip([
-                                              for (final c in accounts
+                                              for (final c in entryAccounts
                                                   .map((a) => '${a['cur']}')
                                                   .toSet())
                                                 chip(
@@ -403,8 +440,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                                     account?['cur'] == c,
                                                     () => select(
                                                         'acc',
-                                                        accounts.firstWhere(
-                                                            (a) =>
+                                                        entryAccounts
+                                                            .firstWhere((a) =>
                                                                 a['cur'] ==
                                                                 c)['id']),
                                                     currency: true)
