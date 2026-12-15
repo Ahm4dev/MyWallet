@@ -245,6 +245,18 @@ class Wallet {
   Wallet([Data? state]) : s = state ?? fresh();
   List<Data> get accounts => rows(s['accs']);
   List<Data> get transactions => rows(s['tx']);
+
+  /// The stored transactions themselves, without copying each record. Only
+  /// for read-only scans in hot paths; never mutate the maps it returns, and
+  /// copy any record that is handed back to callers.
+  List<Data> get txView {
+    final source = s['tx'];
+    if (source is! List) return const [];
+    return [
+      for (final v in source)
+        v is Map<String, dynamic> ? v : Map<String, dynamic>.from(v as Map)
+    ];
+  }
   List<Data> list(String key) => rows(s[key]);
   String get base => s['base'] ?? 'USD';
   Data? account(dynamic aid) {
@@ -292,7 +304,39 @@ class Wallet {
     return moneyRound(n(t['amt']) * factor, base);
   }
 
+  /// Balances computed while [readScope] runs are remembered for that scope
+  /// only. A screen build reads the same balances many times and never
+  /// changes data, so nothing can go stale.
+  Map<String, double>? _balances;
+  Map<String, Data>? _cashFlows;
+  T readScope<T>(T Function() read) {
+    final outer = _balances == null;
+    if (outer) {
+      _balances = {};
+      _cashFlows = {};
+    }
+    try {
+      return read();
+    } finally {
+      if (outer) {
+        _balances = null;
+        _cashFlows = null;
+      }
+    }
+  }
+
   double balance(Data a, [String? cutoff]) {
+    final memo = _balances,
+        key = memo == null ? '' : '${a['id']}|${cutoff ?? today}|${a['open']}';
+    if (memo != null) {
+      final hit = memo[key];
+      if (hit != null) return hit;
+      return memo[key] = _balance(a, cutoff);
+    }
+    return _balance(a, cutoff);
+  }
+
+  double _balance(Data a, [String? cutoff]) {
     double v = n(a['open']);
     final until = cutoff ?? today, aid = a['id'], source = s['tx'];
     // This is a read-only scan. Keep accumulation order and final rounding.
@@ -653,7 +697,7 @@ class Wallet {
       }
     }
 
-    for (final t in transactions) {
+    for (final t in txView) {
       final raw = t['x'];
       if (raw is! Map) continue;
       final x = Map<String, dynamic>.from(raw),
@@ -795,8 +839,9 @@ class Wallet {
       'txs': <Data>[],
       'all': <Data>[]
     };
-    for (final t in transactions) {
-      final date = incomeDate(t);
+    for (final view in txView) {
+      final date = incomeDate(view);
+      final t = view;
       if (date.compareTo(from) < 0 ||
           date.compareTo(to) > 0 ||
           !future && '${t['date']}'.compareTo(today) > 0 ||
@@ -807,7 +852,7 @@ class Wallet {
           categories.isNotEmpty && !categories.contains(t['cat']) ||
           currencies.isNotEmpty && !currencies.contains(t['cur'])) continue;
       r['n']++;
-      r['all'].add(t);
+      r['all'].add(Map<String, dynamic>.from(t));
       double v;
       try {
         v = txBase(t);
@@ -827,7 +872,7 @@ class Wallet {
         daily['o'] += v;
         r['c'][t['cat']] = n(r['c'][t['cat']]) + v;
         r['wk'][DateTime.parse(t['date']).weekday % 7] += v;
-        r['txs'].add(t);
+        r['txs'].add(Map<String, dynamic>.from(t));
       }
     }
     r['i'] = moneyRound(n(r['i']), base);
@@ -841,6 +886,22 @@ class Wallet {
       bool future = false,
       bool archived = true,
       bool includeSavings = false}) {
+    final memo = _cashFlows;
+    if (memo == null) {
+      return _cash(from, to, accounts, currencies, future, archived,
+          includeSavings);
+    }
+    final key = [from, to, accounts.join(','), currencies.join(','), future,
+      archived, includeSavings].join('|');
+    final hit = memo[key] ??= _cash(
+        from, to, accounts, currencies, future, archived, includeSavings);
+    // Hand out a copy so one reader's edits never reach another.
+    return {...hit, 'rows': rows(hit['rows'])};
+  }
+
+  Data _cash(String from, String to, List<String> accounts,
+      List<String> currencies, bool future, bool archived,
+      bool includeSavings) {
     final end = future
         ? to
         : to.compareTo(today) < 0
@@ -873,7 +934,7 @@ class Wallet {
       }
     }
 
-    for (final t in transactions) {
+    for (final t in txView) {
       add(t['acc'], t, t['type'] == 'in' ? n(t['av']) : -n(t['av']));
       if (t['type'] == 'tr') add(t['to'], t, n(t['amt2']));
     }
@@ -902,7 +963,7 @@ class Wallet {
     };
     var incoming = 0.0, outgoing = 0.0;
     final selectedIds = selected.map((r) => r['a']['id']).toSet();
-    for (final t in transactions) {
+    for (final t in txView) {
       if (t['type'] != 'tr' ||
           '${t['date']}'.compareTo(from) < 0 ||
           '${t['date']}'.compareTo(end) > 0 ||
@@ -974,7 +1035,7 @@ class Wallet {
   double debtLeftAt(Data d, String date) {
     if ('${d['date'] ?? ''}'.compareTo(date) > 0) return 0;
     var paid = n(d['paid']);
-    for (final t in transactions) {
+    for (final t in txView) {
       if (t['debtId'] != d['id'] ||
           t['debtAction'] != 'payment' ||
           '${t['date']}'.compareTo(date) <= 0) continue;

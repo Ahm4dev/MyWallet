@@ -52,7 +52,9 @@ void main() {
           options: {'type': 'out'});
       debugPrint(
           'count=$size sortUs=$sortUs filterUs=${sw.elapsedMicroseconds}');
-      expect(w.reads, 2);
+      // 3.0.48: filtering scans the stored list read-only (no full copy)
+      // and copies only the matching records.
+      expect(w.reads, 1);
       expect(sorted.length, size);
       expect(filtered.map((e) => e['id']), sorted.map((e) => e['id']));
       expect(sorted.first['id'], 't${size - 1}');

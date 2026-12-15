@@ -27,7 +27,7 @@ extension WalletAlerts on Wallet {
     final used = <String>{
           base,
           ...accounts.map((a) => '${a['cur']}'),
-          ...transactions.map((a) => '${a['cur']}'),
+          ...txView.map((a) => '${a['cur']}'),
           for (final k in ['bud', 'goals', 'debts'])
             ...list(k).map((a) => '${a['cur'] ?? base}')
         },
@@ -168,6 +168,10 @@ extension WalletAlerts on Wallet {
     }
     // Prepaid schedules: an installment that could not be recorded, or a
     // balance that will not cover the next installment.
+    final posted = <String>{
+      for (final t in txView)
+        if (t['amortId'] != null) '${t['amortId']}|${t['amortIndex']}'
+    };
     for (final a in accounts.where((a) => a['type'] == 'pre' && a['arch'] != 1)) {
       for (final p in rows(a['amortPlans'])) {
         if (p['on'] != 1 && p['on'] != true) continue;
@@ -182,8 +186,7 @@ extension WalletAlerts on Wallet {
           final date = planDate(p, i);
           if (date.compareTo(today) <= 0 ||
               (p['skip'] as List? ?? []).contains(i) ||
-              transactions.any(
-                  (t) => t['amortId'] == p['id'] && t['amortIndex'] == i)) {
+              posted.contains('${p['id']}|$i')) {
             continue;
           }
           final next = planAmount(p, i, a), have = balance(a);

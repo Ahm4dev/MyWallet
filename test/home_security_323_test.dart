@@ -68,6 +68,12 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(h.tab, 0);
+    // A single back on home only warns; the app stays open.
+    await t.binding.handlePopRoute();
+    await t.pump();
+    expect(find.text('اضغط رجوع مرة أخرى للخروج'), findsOneWidget);
+    expect(find.byType(WalletHome), findsOneWidget);
+    await t.pumpAndSettle(const Duration(seconds: 5));
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
   });

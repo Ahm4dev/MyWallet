@@ -960,7 +960,7 @@ extension ReferenceSecondaryPages on _HomeState {
                           onPressed: () async {
                             if (code == w.base ||
                                 w.accounts.any((a) => a['cur'] == code) ||
-                                w.transactions.any((t) => t['cur'] == code) ||
+                                w.txView.any((t) => t['cur'] == code) ||
                                 w.list('bud').any((b) => b['cur'] == code) ||
                                 w.list('goals').any((g) => g['cur'] == code)) {
                               message(tr('العملة مستخدمة ولا يمكن إزالتها',
@@ -1126,7 +1126,7 @@ extension ReferenceSecondaryPages on _HomeState {
   double referenceExpenseProgress(Data a) {
     var incoming = n(a['open']), outgoing = 0.0;
     for (final t
-        in w.transactions.where((t) => '${t['date']}'.compareTo(today) <= 0)) {
+        in w.txView.where((t) => '${t['date']}'.compareTo(today) <= 0)) {
       if (t['type'] == 'tr') {
         if (t['to'] == a['id']) incoming += n(t['amt2']);
         if (t['acc'] == a['id']) outgoing += n(t['av']);

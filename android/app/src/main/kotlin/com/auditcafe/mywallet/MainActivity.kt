@@ -143,7 +143,7 @@ class MainActivity: FlutterFragmentActivity() {
                         try {
                             writeBackup(Uri.parse(uri), name, bytes, keep)
                             main.post { result.success(true) }
-                        } catch (e: Exception) {
+                        } catch (e: Throwable) {
                             main.post { result.error("BACKUP", e.message ?: e.toString(), null) }
                         }
                     }.start()
@@ -170,7 +170,10 @@ class MainActivity: FlutterFragmentActivity() {
                 "stopSpeaking" -> {pendingSpeech = null; speaker?.stop(); result.success(null)}
                 "voiceSettings" -> {
                     try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
-                    catch (e: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    catch (e: Exception) {
+                        // Some phones have no voice-input settings screen; never crash here.
+                        try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                    }
                     result.success(null)
                 }
                 else -> result.notImplemented()

@@ -234,6 +234,19 @@ class _HomeState extends State<WalletHome> {
     super.dispose();
   }
 
+  DateTime? exitArmedAt;
+  void confirmExit() {
+    final now = DateTime.now();
+    if (exitArmedAt != null &&
+        now.difference(exitArmedAt!) < const Duration(seconds: 2)) {
+      exitArmedAt = null;
+      SystemNavigator.pop();
+      return;
+    }
+    exitArmedAt = now;
+    message(tr('اضغط رجوع مرة أخرى للخروج', 'Press back again to exit'));
+  }
+
   void message(String s, {bool error = false}) {
     s = cleanError(s, english: en);
     if (en) s = '${OriginalData.values['english'][s] ?? s}';
@@ -2033,8 +2046,7 @@ class _HomeState extends State<WalletHome> {
                   : tr('رصيد الحساب آخر الفترة', 'Closing account balance'),
               money(closing, cur),
               note: ledger == null
-                  ? tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب',
-                      'Net = income − expenses; distinct from account balance')
+                  ? null
                   : adjustment != 0 && !adjustOnly
                       ? '${tr('تسويات النتائج', 'Filtered adjustments')}: ${money(adjustment, cur)}'
                       : null)
@@ -2452,8 +2464,12 @@ class _HomeState extends State<WalletHome> {
       tr('التقارير', 'Reports'),
       tr('المزيد', 'More')
     ];
-    return ScrollingPageScaffold(
+    // One read scope per build: repeated balance reads are computed once.
+    return w.readScope(() => ScrollingPageScaffold(
         key: ValueKey('wallet-page-$tab-${detail ?? ''}'),
+        // Back on the home tab no longer closes the app at once (an edge
+        // swipe could do that by accident): a second back within two
+        // seconds is needed.
         onBack: detail != null || tab != 0
             ? () => refreshView(() {
                   if (detail != null) {
@@ -2462,7 +2478,7 @@ class _HomeState extends State<WalletHome> {
                     tab = 0;
                   }
                 })
-            : null,
+            : confirmExit,
         extendBody: true,
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
@@ -2569,7 +2585,7 @@ class _HomeState extends State<WalletHome> {
                   tab = i;
                   detail = null;
                   if (i == 4) reportTab = 0;
-                })));
+                }))));
   }
 
   List<Widget> home() {
@@ -3268,7 +3284,7 @@ class _HomeState extends State<WalletHome> {
       to = '${d.year}-12-31';
     } else if (period == 'all') {
       if (report) {
-        final dates = w.transactions
+        final dates = w.txView
             .expand((t) => ['${t['date']}', w.incomeDate(t)])
             .toList()
           ..sort();
@@ -3298,7 +3314,7 @@ class _HomeState extends State<WalletHome> {
     final fullTo = to;
     var cutoff = today;
     if (report && reportTab == 0) {
-      for (final t in w.transactions
+      for (final t in w.txView
           .where((t) => '${t['date']}'.compareTo(today) <= 0)) {
         final attributed = w.incomeDate(t);
         if (attributed.compareTo(cutoff) > 0) cutoff = attributed;
@@ -3584,8 +3600,16 @@ class _HomeState extends State<WalletHome> {
       widget.app.notices.show(tr('تم تحديث الأسعار', 'Prices updated'));
   }
 
-  List<Data> sortedTx() {
-    final list = w.transactions,
+  /// Transactions newest first. With [after], only those dated after it
+  /// are copied and sorted.
+  List<Data> sortedTx({String? after}) {
+    final list = after == null
+            ? w.transactions
+            : [
+                for (final t in w.txView)
+                  if ('${t['date']}'.compareTo(after) > 0)
+                    Map<String, dynamic>.from(t)
+              ],
         order = {
           for (var i = 0; i < list.length; i++)
             '${list[i]['id']}': i
@@ -3767,6 +3791,21 @@ class _HomeState extends State<WalletHome> {
       'query': query
     };
     final list = w.filteredTransactions(from, to, options: listOptions);
+    // Long lists are shown progressively (see the loader at the end); a new
+    // period or filter starts from the first page again. A page always ends
+    // at the end of a day so day totals stay whole.
+    final limitKey = '$from|$to|$filter|$accFilter|$query|${jsonEncode(txOptions)}';
+    if (limitKey != txLimitKey) {
+      txLimitKey = limitKey;
+      txLimit = txPageSize;
+    }
+    var shown = list;
+    if (list.length > txLimit) {
+      var end = txLimit;
+      final lastDay = '${list[end - 1]['date']}';
+      while (end < list.length && '${list[end]['date']}' == lastDay) end++;
+      shown = list.sublist(0, end);
+    }
     // Income counts in the month it is reported in, like the reports: an
     // income set to "next month" leaves this period and one from the month
     // before joins it. The list below still shows entries by their date.
@@ -3828,7 +3867,7 @@ class _HomeState extends State<WalletHome> {
     }
     final ledgerNet = receipts - payments + (adjustOnly ? 0 : ledgerAdjustment);
     final upcoming = txOptions['period'] == 'm' || txOptions['period'] == null
-        ? sortedTx()
+        ? sortedTx(after: to)
             .where((t) =>
                 '${t['date']}'.compareTo(to) > 0 &&
                 '${t['date']}'.compareTo(today) > 0 &&
@@ -3879,9 +3918,34 @@ class _HomeState extends State<WalletHome> {
                   fontSize: 11, color: ReferencePalette.of(context).muted)),
           ...upcoming.take(15).map(txTile)
         ])),
-      ReferenceCard(child: Column(children: transactionGroups(list)))
+      ReferenceCard(child: Column(children: transactionGroups(shown))),
+      if (shown.length < list.length)
+        // Built only when it scrolls near the screen: then the next rows
+        // are added, so long periods scroll smoothly.
+        Builder(
+            key: ValueKey('tx-more-${shown.length}'),
+            builder: (context) {
+              final at = txLimit;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && txLimit == at) {
+                  refreshView(() => txLimit += txPageSize);
+                }
+              });
+              return const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(
+                      child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2))));
+            })
     ];
   }
+
+  /// Rows of the transactions list shown so far; grows while scrolling.
+  static const txPageSize = 80;
+  int txLimit = txPageSize;
+  String txLimitKey = '';
 
   Future<void> transactionActions(Data t) async {
     await showModalBottomSheet(
@@ -4348,9 +4412,10 @@ class _HomeState extends State<WalletHome> {
         first = '$monthNow-01',
         before =
             dateKey(DateTime.parse(first).subtract(const Duration(days: 1)));
-    final flows = rows(w.cash(first, today,
-        accounts: ['${a['id']}'], includeSavings: true)['rows']);
-    final flow = flows.firstOrNull;
+    // Same figures for every account card, so one cash() call per build.
+    final flow = rows(w.cash(first, today, includeSavings: true)['rows'])
+        .where((r) => r['a']['id'] == a['id'])
+        .firstOrNull;
     final incoming = n(flow?['in']),
         outgoing = n(flow?['out']),
         adjustments = n(flow?['adjust']);
@@ -4358,7 +4423,7 @@ class _HomeState extends State<WalletHome> {
             r['acc'] == a['id'] &&
             '${r['date']}'.compareTo(first) >= 0 &&
             '${r['date']}'.compareTo(today) <= 0) ||
-        w.transactions.any((t) =>
+        w.txView.any((t) =>
             t['recon'] != null &&
             t['acc'] == a['id'] &&
             '${t['date']}'.compareTo(first) >= 0 &&

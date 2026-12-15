@@ -499,6 +499,8 @@ String normalizeRiyalText(String value) {
       (m) => '\u2066⃁ ${m[1]}${m[2]}\u2069');
 }
 
+final _plainNumber = RegExp(r'^[+−-]?[0-9٠-٩۰-۹,.٬٫()%٪]+$');
+
 class ReferenceMoneyText extends StatelessWidget {
   final String value;
   final TextStyle? style;
@@ -506,7 +508,7 @@ class ReferenceMoneyText extends StatelessWidget {
   const ReferenceMoneyText(this.value, {super.key, this.style, this.textAlign});
   @override
   Widget build(BuildContext c) => DisplayText(
-      RegExp(r'^[+−-]?[0-9٠-٩۰-۹,.٬٫()%٪]+$').hasMatch(value)
+      _plainNumber.hasMatch(value)
           ? '\u2066$value\u2069'
           : normalizeRiyalText(value),
       style: style,

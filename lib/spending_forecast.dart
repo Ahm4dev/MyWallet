@@ -4,10 +4,15 @@ import 'engine.dart';
 
 /// Deterministic port of the original WalletForecast, including walk-forward selection.
 class SpendingForecast {
-  static int days(String m) {
-    final d = DateTime.parse('$m-01');
-    return DateTime.utc(d.year, d.month + 1, 0).day;
-  }
+  // Pure lookups shared by every run; the model evaluates the same months
+  // and days many times (validation runs, groups, alphas).
+  static final _days = <String, int>{}, _weekday = <String, int>{};
+  static int days(String m) => _days.putIfAbsent(m, () {
+        final d = DateTime.parse('$m-01');
+        return DateTime.utc(d.year, d.month + 1, 0).day;
+      });
+  static int weekday(String date) =>
+      _weekday.putIfAbsent(date, () => DateTime.parse(date).weekday % 7);
 
   static String shift(String m, int count) =>
       addMonths('$m-01', count).substring(0, 7);
@@ -28,9 +33,14 @@ class SpendingForecast {
   static int number(Data r) => int.parse(date(r).substring(8));
   static List<double> zeros(int count) => List.filled(count, 0.0);
   static Data statistical(List<Data> input, String month, int cut,
-      [double alpha = .5]) {
+          [double alpha = .5]) =>
+      statisticalAll(input, month, cut, [alpha])[alpha]!;
+
+  /// The model for several alphas at once. Alpha only scales the final
+  /// recent-trend adjustment, so everything else is computed once.
+  static Map<double, Data> statisticalAll(
+      List<Data> input, String month, int cut, List<double> alphas) {
     final count = days(month),
-        future = zeros(count),
         prior = input
             .where((r) => date(r).compareTo('$month-01') < 0)
             .map(date)
@@ -52,7 +62,13 @@ class SpendingForecast {
       groups.putIfAbsent('${r['key']}', () => []).add(r);
     }
     var learned = 0, cold = 0, bills = 0;
-    final byKey = <String, Data>{};
+    final byKeys = {for (final a in alphas) a: <String, Data>{}};
+    void same(String key, List<double> out, bool bill) {
+      for (final a in alphas) {
+        byKeys[a]![key] = {'daily': List<double>.from(out), 'bill': bill};
+      }
+    }
+
     for (final entry in groups.entries) {
       final key = entry.key,
           all = entry.value,
@@ -64,9 +80,12 @@ class SpendingForecast {
               .toList(),
           current = manual.where((r) => date(r).startsWith(month)).toList(),
           currentAll = all.where((r) => date(r).startsWith(month)).toList();
+      final histByMonth = <String, List<Data>>{};
+      for (final r in hist) {
+        histByMonth.putIfAbsent(date(r).substring(0, 7), () => []).add(r);
+      }
       final monthly = List.generate(months.length, (i) {
-        final m = months[i],
-            xs = hist.where((r) => date(r).startsWith(m)).toList();
+        final m = months[i], xs = histByMonth[m] ?? <Data>[];
         return <String, dynamic>{
           'm': m,
           'rows': xs,
@@ -106,7 +125,7 @@ class SpendingForecast {
             out[math.min(count, math.max(cut + 1, atEnd ? count : dueDay)) -
                 1] = math.max(0, expected - paid);
           }
-          byKey[key] = {'daily': out, 'bill': true};
+          same(key, out, true);
           learned++;
           bills++;
           continue;
@@ -134,10 +153,11 @@ class SpendingForecast {
               (dailyHist[date(r)] ?? 0) + math.min(value(r), cap);
         }
         for (final m in monthly) {
-          for (var d = 1; d <= days(m['m']); d++) {
+          final count = days(m['m']);
+          for (var d = 1; d <= count; d++) {
             final dt = day(m['m'], d),
-                w = DateTime.parse(dt).weekday % 7,
-                p = phase(d, days(m['m'])),
+                w = weekday(dt),
+                p = phase(d, count),
                 v = dailyHist[dt] ?? 0,
                 weight = n(m['weight']);
             dow[w] += v * weight;
@@ -147,7 +167,7 @@ class SpendingForecast {
           }
         }
         final raw = List.generate(count, (i) {
-          final w = DateTime.parse(day(month, i + 1)).weekday % 7,
+          final w = weekday(day(month, i + 1)),
               p = phase(i + 1, count),
               a = (dow[w] + rate * 7) / (dowN[w] + 7),
               b = (ph[p] + rate * 14) / (phN[p] + 14);
@@ -159,26 +179,29 @@ class SpendingForecast {
             raw[i] *= baseline / rawSum;
           }
         }
-        var adjust = 1.0;
-        if (cut >= 8) {
+        double adjust(double alpha) {
+          if (cut < 8) return 1.0;
           final from = math.max(1, cut - 14),
               to = cut - 1,
               actual = sum(current
                   .where((r) => number(r) >= from && number(r) <= to)
                   .map((r) => math.min(value(r), cap))),
               expected = sum(raw.sublist(from - 1, to));
-          if (expected > 0) {
-            adjust = 1 +
-                ((actual / expected).clamp(.5, 1.8) - 1) *
-                    alpha *
-                    (to - from + 1) /
-                    (to - from + 15);
+          if (expected <= 0) return 1.0;
+          return 1 +
+              ((actual / expected).clamp(.5, 1.8) - 1) *
+                  alpha *
+                  (to - from + 1) /
+                  (to - from + 15);
+        }
+
+        for (final a in alphas) {
+          final factor = adjust(a), daily = zeros(count);
+          for (var i = cut; i < count; i++) {
+            daily[i] = raw[i] * factor;
           }
+          byKeys[a]![key] = {'daily': daily, 'bill': false};
         }
-        for (var i = cut; i < count; i++) {
-          out[i] = raw[i] * adjust;
-        }
-        byKey[key] = {'daily': out, 'bill': false};
         learned++;
       } else if (hist.isEmpty && cut >= 8) {
         final completed = current.where((r) => number(r) < cut).toList(),
@@ -193,23 +216,29 @@ class SpendingForecast {
           for (var i = cut; i < count; i++) {
             out[i] = daily;
           }
-          byKey[key] = {'daily': out, 'bill': false};
+          same(key, out, false);
           cold++;
         }
       }
     }
-    for (final x in byKey.values) {
-      for (var i = cut; i < count; i++) {
-        future[i] += n(x['daily'][i]);
-      }
-    }
     return {
-      'future': future,
-      'byKey': byKey,
-      'historyMonths': months.length,
-      'learned': learned,
-      'cold': cold,
-      'bills': bills
+      for (final a in alphas)
+        a: () {
+          final future = zeros(count);
+          for (final x in byKeys[a]!.values) {
+            for (var i = cut; i < count; i++) {
+              future[i] += n(x['daily'][i]);
+            }
+          }
+          return <String, dynamic>{
+            'future': future,
+            'byKey': byKeys[a]!,
+            'historyMonths': months.length,
+            'learned': learned,
+            'cold': cold,
+            'bills': bills
+          };
+        }()
     };
   }
 
@@ -246,10 +275,11 @@ class SpendingForecast {
         final prefix = sum(data
             .where((r) => date(r).startsWith(m) && date(r).compareTo(end) <= 0)
             .map(value));
+        final models = statisticalAll(data, m, k, scores.keys.toList());
         for (final a in scores.keys.toList()) {
-          final model = statistical(data, m, k, a);
           scores[a] = scores[a]! +
-              (prefix + sum(List<double>.from(model['future'])) - truth).abs();
+              (prefix + sum(List<double>.from(models[a]!['future'])) - truth)
+                  .abs();
         }
         validation++;
       }
@@ -349,7 +379,8 @@ class SpendingForecast {
         end = day(m, days(m)),
         records = <Data>[],
         scheduled = <Data>[],
-        existing = <String>{};
+        existing = <String>{},
+        keys = <String, String>{};
     var missing = false;
     bool matches(Data? a, String cat) =>
         a != null &&
@@ -362,6 +393,8 @@ class SpendingForecast {
       if (d.compareTo(start) < 0 || d.compareTo(end) > 0 || !matches(a, cat)) {
         return;
       }
+      final group = keys.putIfAbsent('${a['id']}\u0000$cat',
+          () => jsonEncode([a['id'], cat]));
       double v;
       try {
         v = getValue();
@@ -377,15 +410,20 @@ class SpendingForecast {
       target.add({
         'date': d,
         'value': v,
-        'key': jsonEncode([a['id'], cat]),
+        'key': group,
         'controlled': controlled,
         'id': identifier
       });
     }
 
-    for (final t in w.transactions) {
+    // One account lookup table and a read-only scan: this runs on every
+    // build of the home page.
+    final byId = {for (final a in w.accounts) a['id']: a};
+    for (final t in w.txView) {
       if (t['type'] != 'out' || adj(t)) continue;
-      final a = w.account(t['acc']);
+      final date = '${t['date']}';
+      if (date.compareTo(start) < 0 || date.compareTo(end) > 0) continue;
+      final a = byId[t['acc']];
       if (a == null || !matches(a, '${t['cat']}')) continue;
       add(
           '${t['date']}'.compareTo(today) <= 0 ? records : scheduled,

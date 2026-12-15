@@ -13,7 +13,7 @@ extension ReferenceQueries on Wallet {
         categories = List<String>.from(options['cats'] ?? []),
         currencyCodes = List<String>.from(options['curs'] ?? []),
         regular = options['regular'] == true || options['regular'] == 1,
-        snapshot = transactions,
+        snapshot = txView,
         order = {
           for (var i = 0; i < snapshot.length; i++)
             '${snapshot[i]['id']}': i
@@ -82,7 +82,7 @@ extension ReferenceQueries on Wallet {
         }
       }
       return true;
-    }).toList();
+    }).map((t) => Map<String, dynamic>.from(t)).toList();
     final sort = '${options['sort'] ?? 'new'}';
     list.sort((a, b) {
       if (['big', 'small', 'hi', 'lo'].contains(sort)) {

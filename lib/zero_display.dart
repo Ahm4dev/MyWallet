@@ -7,7 +7,15 @@ final _zeroPattern = RegExp(
       r'(?<![0-9٠-٩۰-۹A-Za-z\u0600-\u06ff.,٫٬:/−-])'
       '(?:\\([+−-]?$_zero[%٪]?\\)|[+−-]?$_zero[%٪]?)'
       r'(?![0-9٠-٩۰-۹A-Za-z\u0600-\u06ff.,٫٬:/−-])');
-String zeroAsDash(String value) => value.replaceAll(_zeroPattern, '-');
+String zeroAsDash(String value) {
+  // Most labels contain no zero digit at all; skip the regex for them.
+  for (final c in value.codeUnits) {
+    if (c == 0x30 || c == 0x660 || c == 0x6f0) {
+      return value.replaceAll(_zeroPattern, '-');
+    }
+  }
+  return value;
+}
 
 class DisplayText extends StatelessWidget {
   final String data;

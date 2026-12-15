@@ -81,15 +81,28 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     if (mounted) setState(() => loading = false);
     if (!widget.testMode) {
       timer = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (!locked && !loading && fatal == null) autoProcess();
+        if (!locked && !loading && fatal == null) autoProcess(periodic: true);
       });
     }
   }
 
   bool processing = false;
-  Future<void> autoProcess() async {
+  String? processedDay;
+  int? processedRevision;
+
+  /// Posts due recurring items and prepaid installments. The minute timer
+  /// ([periodic]) only does the work when the app is in front and the day
+  /// or the data changed since the last run: due dates are whole days, and
+  /// the full check copies and validates the whole wallet.
+  Future<void> autoProcess({bool periodic = false}) async {
     if (saving || processing || storage == null || fatal != null) return;
+    if (periodic &&
+        (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+            processedDay == today && processedRevision == revision.value)) {
+      return;
+    }
     processing = true;
+    var changedAny = false;
     try {
       await exclusive(() async {
         final old = wallet.copy(), before = jsonEncode(old);
@@ -101,6 +114,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
             wallet.reconcileRecords();
             wallet.validateFinancialIntegrity();
             await storage!.save(wallet);
+            changedAny = true;
           }
         } catch (e) {
           wallet.s = old;
@@ -111,8 +125,12 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       });
     } finally {
       processing = false;
+      processedDay = today;
+      processedRevision = revision.value;
     }
-    if (mounted) setState(() {});
+    // Rebuild only when something was posted (or an error was shown);
+    // an idle check no longer rebuilds every screen once a minute.
+    if (mounted && (changedAny || !periodic)) setState(() {});
   }
 
   /// Recovery actions for an unreadable wallet file.
