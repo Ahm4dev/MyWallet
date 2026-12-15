@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -15,19 +16,19 @@ void main() {
   testWidgets(
       'Android-sized visual review of movement typography, report colors, gold and editing',
       (t) async {
-    Directory('../inspection/audit310').createSync(recursive: true);
+    Directory('$inspectionDir/audit310').createSync(recursive: true);
     final fonts = FontLoader('Cairo');
     for (final weight in [400, 600, 700, 800])
       fonts.addFont(rootBundle.load('assets/Cairo-$weight.ttf'));
     await t.runAsync(() => fonts.load());
     final emoji = FontLoader('Noto Color Emoji')
       ..addFont(Future.value(ByteData.sublistView(
-          File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf')
+          File(emojiFontPath)
               .readAsBytesSync())));
     await t.runAsync(() => emoji.load());
     final material = FontLoader('MaterialIcons')
       ..addFont(Future.value(ByteData.sublistView(File(
-              '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf')
+              materialIconsPath)
           .readAsBytesSync())));
     await t.runAsync(() => material.load());
     t.view.devicePixelRatio = 1;
@@ -61,7 +62,7 @@ void main() {
                 find.byKey(const Key('frame310'))),
             im = await boundary.toImage(pixelRatio: 1),
             data = await im.toByteData(format: ui.ImageByteFormat.png);
-        File('../inspection/audit310/native-$name.png')
+        File('$inspectionDir/audit310/native-$name.png')
             .writeAsBytesSync(data!.buffer.asUint8List());
         im.dispose();
       });

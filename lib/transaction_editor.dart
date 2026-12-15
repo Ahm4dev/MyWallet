@@ -75,41 +75,64 @@ class _TransactionEditorState extends State<TransactionEditor> {
     super.dispose();
   }
 
-  List<Data> get accounts => w.accounts
+  /// How often each account was used in the last 180 days, so the most
+  /// used accounts come first (prepaid expenses always stay last).
+  late final Map<String, int> usage = () {
+    final since = dateKey(walletClock().subtract(const Duration(days: 180)));
+    final counts = <String, int>{};
+    for (final t in w.transactions) {
+      if ('${t['date']}'.compareTo(since) < 0) continue;
+      counts.update('${t['acc']}', (v) => v + 1, ifAbsent: () => 1);
+      if (t['type'] == 'tr') {
+        counts.update('${t['to']}', (v) => v + 1, ifAbsent: () => 1);
+      }
+    }
+    return counts;
+  }();
+
+  List<Data> get accounts {
+    final list = w.accounts
+        .where((a) =>
+            a['type'] != 'pre' &&
+            ((a['arch'] != 1 && w.liquid(a)) ||
+                widget.fields.where((f) => ['acc', 'to'].contains(f['k'])).any(
+                    (f) =>
+                        f['value'] == a['id'] &&
+                        (f['options'] as Map?)?.containsKey(a['id']) == true)))
+        .toList();
+    final order = {for (var i = 0; i < list.length; i++) list[i]['id']: i};
+    return list
+      ..sort((a, b) {
+        final c = (usage['${b['id']}'] ?? 0).compareTo(usage['${a['id']}'] ?? 0);
+        return c != 0 ? c : order[a['id']]!.compareTo(order[b['id']]!);
+      });
+  }
+
+  /// Prepaid expenses recorded earlier, offered after the accounts so an
+  /// expense can be consumed from them (or the one this entry already uses).
+  List<Data> get prepaidAccounts => w.accounts
       .where((a) =>
-          (a['arch'] != 1 && w.liquid(a)) ||
-          widget.fields.where((f) => ['acc', 'to'].contains(f['k'])).any((f) =>
-              f['value'] == a['id'] &&
-              (f['options'] as Map?)?.containsKey(a['id']) == true))
+          a['type'] == 'pre' &&
+          (a['id'] == values['acc'] ||
+              a['id'] ==
+                  widget.fields
+                      .where((f) => f['k'] == 'acc')
+                      .firstOrNull?['value'] ||
+              (a['arch'] != 1 && w.balance(a) > 0)))
       .toList();
-  /// Prepaid (consumption) and accrued (accrual) accounts, offered only as the
-  /// last choices of the account row when recording an expense.
-  List<Data> get expenseLedgerAccounts => type != 'out'
-      ? const []
-      : w.accounts
-          .where((a) =>
-              a['arch'] != 1 && (a['type'] == 'pre' || a['type'] == 'acr'))
-          .toList();
-  List<Data> get entryAccounts => [
-        ...accounts,
-        ...expenseLedgerAccounts
-            .where((a) => !accounts.any((x) => x['id'] == a['id']))
-      ];
+  bool get fromPrepaid => account?['type'] == 'pre';
   List<Data> get cats => w.list('cat').where((c) => c['t'] == type).toList();
   void sync([bool rate = true]) {
+    // Consuming a prepaid expense is always an expense in its own category.
+    if (fromPrepaid && type != 'out') {
+      values['acc'] = accounts.firstOrNull?['id'] ?? '';
+    }
+    if (fromPrepaid && '${account?['pcat'] ?? ''}'.isNotEmpty) {
+      values['cat'] = account!['pcat'];
+    }
     final keepOriginalCategory = widget.retainedCategory != null &&
         values['cat'] == widget.retainedCategory &&
         type == widget.fields.firstWhere((f) => f['k'] == 'type')['value'];
-    final selected = account;
-    if (type != 'out' &&
-        selected != null &&
-        !w.liquid(selected) &&
-        !accounts.any((a) => a['id'] == selected['id'])) {
-      final sameCurrency =
-          accounts.where((a) => a['cur'] == selected['cur']).firstOrNull;
-      values['acc'] =
-          (sameCurrency ?? accounts.firstOrNull)?['id'] ?? values['acc'];
-    }
     if (type != 'tr' &&
         !keepOriginalCategory &&
         !cats.any((c) => c['n'] == values['cat']) &&
@@ -184,6 +207,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
     });
   }
 
+  /// Icon of an expense category; prepaid expenses use their category's icon.
+  String categoryIcon(String name) => walletIconText(
+      '${w.list('cat').where((c) => c['n'] == name && c['t'] == 'out').firstOrNull?['i'] ?? '📦'}');
+
   Widget chip(String label, bool selected, VoidCallback tap,
           {Widget? subtitle, Widget? leading, bool currency = false}) =>
       EntryChoice(
@@ -200,32 +227,32 @@ class _TransactionEditorState extends State<TransactionEditor> {
   Widget row(String label, Widget child) => entryRow(context, label, child);
 
   Widget accountStrip(String k, {bool filter = false}) => strip([
-        for (final a in (k == 'acc' ? entryAccounts : accounts).where((a) =>
+        for (final a in accounts.where((a) =>
             (k != 'to' || a['id'] != values['acc']) &&
             (!filter || a['cur'] == account?['cur'])))
           chip('${a['name']}', values[k] == a['id'], () => select(k, a['id']),
               leading: EntryGlyph(a),
-              subtitle: DisplayText(ledgerSubtitle(a),
+              subtitle: DisplayText(
+                  '${VoiceNumber.format(w.balance(a))} ${currencySymbol(a['cur'], english: en)}',
                   style: TextStyle(
                       fontSize: 11,
                       height: 1.3,
-                      color: ReferencePalette.of(context).muted)))
+                      color: ReferencePalette.of(context).muted))),
+        // Prepaid expenses come last in the same strip as the accounts, so an
+        // expense can be consumed from one of them.
+        if (k == 'acc' && type == 'out')
+          for (final a in prepaidAccounts)
+            chip('${a['name']}', values[k] == a['id'], () => select(k, a['id']),
+                leading: DisplayText(categoryIcon('${a['pcat'] ?? ''}'),
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w400)),
+                subtitle: DisplayText(
+                    '${widget.categoryName('${a['pcat'] ?? ''}')} · ${VoiceNumber.format(w.balance(a))} ${currencySymbol(a['cur'], english: en)}',
+                    style: TextStyle(
+                        fontSize: 11,
+                        height: 1.3,
+                        color: ReferencePalette.of(context).muted)))
       ]);
-
-  /// Balance line under an account chip. Prepaid accounts show the balance
-  /// available for consumption; accrued accounts show the accrued liability.
-  String ledgerSubtitle(Data a) {
-    final symbol = currencySymbol(a['cur'], english: en);
-    final balance = w.balance(a);
-    if (type == 'out' && a['type'] == 'pre') {
-      return '${tr('استهلاك', 'Consumption')} · ${VoiceNumber.format(balance)} $symbol';
-    }
-    if (type == 'out' && a['type'] == 'acr') {
-      return '${tr('استحقاق', 'Accrual')} · ${VoiceNumber.format(-balance)} $symbol';
-    }
-    return '${VoiceNumber.format(balance)} $symbol';
-  }
-
   Widget number(String k, {bool large = false}) => EntryAmountBox(
       currency: '${(k == 'amt2' ? destination : account)?['cur'] ?? w.base}',
       english: en,
@@ -349,6 +376,21 @@ class _TransactionEditorState extends State<TransactionEditor> {
       if (amount(out['amt']) <= 0) {
         throw StateError(tr('أدخل مبلغًا صحيحًا', 'Enter a valid amount'));
       }
+      if (fromPrepaid) {
+        final previous =
+            widget.fields.where((f) => f['k'] == 'acc').firstOrNull?['value'] ==
+                    values['acc']
+                ? n(widget.fields
+                        .where((f) => f['k'] == 'amt')
+                        .firstOrNull?['value']) *
+                    100
+                : 0.0;
+        if (amount(out['amt']) >
+            w.balance(account!, '${out['date']}') + previous + 1e-6) {
+          throw StateError(tr('المبلغ يتجاوز رصيد المصروف المقدم',
+              'Amount exceeds prepaid balance'));
+        }
+      }
       Navigator.pop(context, out);
     } catch (e) {
       setState(() => error = '$e');
@@ -431,7 +473,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                         row(
                                             tr('العملة', 'Currency'),
                                             strip([
-                                              for (final c in entryAccounts
+                                              for (final c in accounts
                                                   .map((a) => '${a['cur']}')
                                                   .toSet())
                                                 chip(
@@ -440,8 +482,8 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                                     account?['cur'] == c,
                                                     () => select(
                                                         'acc',
-                                                        entryAccounts
-                                                            .firstWhere((a) =>
+                                                        accounts.firstWhere(
+                                                            (a) =>
                                                                 a['cur'] ==
                                                                 c)['id']),
                                                     currency: true)
@@ -457,7 +499,16 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                         if (foreign)
                                           row(tr('المستلم', 'Received'),
                                               number('amt2')),
-                                        if (type != 'tr')
+                                        if (type != 'tr' && fromPrepaid)
+                                          row(
+                                              tr('التصنيف', 'Category'),
+                                              strip([
+                                                chip(
+                                                    '${categoryIcon('${values['cat'] ?? ''}')} ${widget.categoryName('${values['cat'] ?? ''}')}',
+                                                    true,
+                                                    () {})
+                                              ])),
+                                        if (type != 'tr' && !fromPrepaid)
                                           row(
                                               tr('التصنيف', 'Category'),
                                               strip([
@@ -641,6 +692,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                       MediaQuery.viewInsetsOf(context).bottom == 0)
                     ReferenceNumberPad(
                         english: en,
+                        value: controls[active]?.text,
                         onKey: key,
                         onDone: () => setState(() => active = null),
                         onClear: () => setState(() {

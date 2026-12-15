@@ -1,6 +1,7 @@
 import 'zero_display.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'engine.dart';
 import 'original_metadata.dart';
@@ -229,7 +230,7 @@ class ReferenceNavigation extends StatelessWidget {
     final labels = english
         ? ['Home', 'Transactions', 'Accounts', 'Budget', 'Reports', 'More']
         : ['الرئيسية', 'الحركات', 'الحسابات', 'الموازنة', 'التقارير', 'المزيد'];
-    return DecoratedBox(
+    final bar = DecoratedBox(
         decoration: BoxDecoration(
             color: colors.surface,
             border: Border(top: BorderSide(color: colors.border))),
@@ -300,13 +301,25 @@ class ReferenceNavigation extends StatelessWidget {
                                                                             .textSecondary)))
                                                       ]))))))
                             ]
-                          ]))),
+                          ])))
+                ]))));
+    // The + button sticks out 23 px above the bar. Children outside a box's
+    // bounds normally get no touches, so taps on its upper part fell through
+    // to whatever was behind it. This stack hit-tests that overflow too.
+    return OverflowHitStack(clipBehavior: Clip.none, children: [
+      bar,
                   Positioned(
                       top: -23,
                       left: 0,
                       right: 0,
                       child: Center(
-                          child: Container(
+                          // The white ring around the button counts as the
+                          // button too (the inner InkWell wins on the circle).
+                          child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onAdd,
+                              onLongPress: onVoice,
+                              child: Container(
                               width: 58,
                               height: 58,
                               padding: const EdgeInsets.all(5),
@@ -325,8 +338,35 @@ class ReferenceNavigation extends StatelessWidget {
                                       child: Center(
                                           child: ReferenceIcon('plus',
                                               size: 28,
-                                              color: colors.onPrimary)))))))
-                ]))));
+                                              color: colors.onPrimary))))))))
+    ]);
+  }
+}
+
+/// A [Stack] whose positioned children receive touches even where they
+/// extend outside the stack's own bounds.
+class OverflowHitStack extends Stack {
+  const OverflowHitStack(
+      {super.key, super.clipBehavior, super.children = const []});
+  @override
+  RenderStack createRenderObject(BuildContext context) => _OverflowHitRender(
+      alignment: alignment,
+      textDirection: textDirection ?? Directionality.maybeOf(context),
+      fit: fit,
+      clipBehavior: clipBehavior);
+}
+
+class _OverflowHitRender extends RenderStack {
+  _OverflowHitRender(
+      {super.alignment, super.textDirection, super.fit, super.clipBehavior});
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (hitTestChildren(result, position: position) ||
+        (size.contains(position) && hitTestSelf(position))) {
+      result.add(BoxHitTestEntry(this, position));
+      return true;
+    }
+    return false;
   }
 }
 

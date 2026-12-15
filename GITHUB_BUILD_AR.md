@@ -8,7 +8,7 @@
 git init -b main
 git add .
 git update-index --chmod=+x android/gradlew
-git commit -m "MyWallet 3.0.27"
+git commit -m "MyWallet 3.0.28"
 git remote add origin https://github.com/USERNAME/REPO.git
 git push -u origin main
 ```
@@ -26,8 +26,10 @@ git push -u origin main
 
 ## ٣. البناء
 من Actions ← Build Android APK ← Run workflow (ويعمل تلقائيًا مع كل push إلى main أو master).
+يعمل أولًا فحص التحليل والاختبارات (`verify`)، ولا يبدأ البناء إلا إذا نجح.
 إذا فشل أول تشغيل بسبب عدم إضافة الأسرار بعد، فأضفها ثم أعد التشغيل.
 بعد النجاح نزّل `MyWallet-apk` من قسم Artifacts أسفل صفحة التشغيل.
 
 ## البناء محليًا
 ضع مجلد `signing` من حزمة التوقيع في جذر المشروع، ثم: `python3 tool/build_arm64.py`
+بدون مجلد `signing` يتوقف بناء الإصدار برسالة خطأ بدل إنتاج APK غير موقّع.

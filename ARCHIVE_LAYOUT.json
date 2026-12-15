@@ -1,17 +1,12 @@
 {
-  "release": "3.0.24+424",
+  "release": "3.0.39+439",
   "runtime_source_complete": true,
   "tests_included": true,
-  "reference_html": "verification/reference-original.html",
   "financial_schema_unchanged": true,
+  "storage_format": "AES-256-GCM (wallet.enc, security.enc); plain files from 3.0.27 and earlier migrate on first launch",
   "optional_security_pin_lengths": [
     4,
     6
   ],
-  "unchanged_assets": 98,
-  "unique_flutter_test_scope": 197,
-  "final_targeted_tests_passed": 8,
-  "original_parity_cases_passed": 1215,
-  "universal_pixel_equivalence_claimed": false,
   "validation_file": "VALIDATION_AR.md"
 }

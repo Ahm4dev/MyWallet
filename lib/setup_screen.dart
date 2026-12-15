@@ -76,7 +76,9 @@ class _SetupScreenState extends State<SetupScreen> {
         try {
           final fx = await fetchRates();
           rates.addAll(Map<String, dynamic>.from(fx['rates']));
-        } catch (_) {}
+        } catch (e) {
+          logQuiet('setup rates', e);
+        }
         if (n(rates[selected]) <= 0) {
           if (mounted) {
             setState(() {

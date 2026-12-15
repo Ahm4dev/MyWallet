@@ -57,4 +57,11 @@ flutter {
     source = "../.."
 }
 
+// Never produce an unsigned release silently: fail when the signing files are missing.
+gradle.taskGraph.whenReady { graph ->
+    if (walletSigning == null && graph.allTasks.any { it.name.toLowerCase().contains("release") && it.project == project }) {
+        throw new GradleException("Release signing is missing: put signing/credentials.json and signing/mywallet-release.jks in the project root (see GITHUB_BUILD_AR.md).")
+    }
+}
+
 dependencies { coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.3" }

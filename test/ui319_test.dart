@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'support/test_paths.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -34,12 +35,12 @@ Future<dynamic> launch(WidgetTester t,
 
 Future<void> capture(WidgetTester t, String name) async {
   await t.runAsync(() async {
-    Directory('../inspection/audit319').createSync(recursive: true);
+    Directory('$inspectionDir/audit319').createSync(recursive: true);
     final boundary = t.renderObject<RenderRepaintBoundary>(
             find.byKey(const Key('frame319'))),
         img = await boundary.toImage(pixelRatio: 1),
         data = await img.toByteData(format: ui.ImageByteFormat.png);
-    File('../inspection/audit319/$name.png')
+    File('$inspectionDir/audit319/$name.png')
         .writeAsBytesSync(data!.buffer.asUint8List());
     img.dispose();
   });
@@ -56,8 +57,8 @@ void main() {
     }
     for (final e in {
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'
+          materialIconsPath,
+      'Noto Color Emoji': emojiFontPath
     }.entries) {
       final f = FontLoader(e.key)
         ..addFont(Future.value(

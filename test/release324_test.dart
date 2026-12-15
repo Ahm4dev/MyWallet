@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -54,8 +55,8 @@ Future<void> capture(WidgetTester t, String name) async {
         .renderObject<RenderRepaintBoundary>(find.byKey(const Key('frame324')));
     final image = await boundary.toImage(pixelRatio: 1);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    Directory('../inspection/audit324').createSync(recursive: true);
-    File('../inspection/audit324/$name.png')
+    Directory('$inspectionDir/audit324').createSync(recursive: true);
+    File('$inspectionDir/audit324/$name.png')
         .writeAsBytesSync(data!.buffer.asUint8List());
     image.dispose();
   });
@@ -65,9 +66,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     for (final entry in {
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf',
+      'Noto Color Emoji': emojiFontPath,
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'
+          materialIconsPath
     }.entries) {
       await (FontLoader(entry.key)
             ..addFont(Future.value(
@@ -159,7 +160,9 @@ void main() {
       'Wrong attempts accumulate inside verifier and retry countdown expires',
       (t) async {
     var now = DateTime(2026, 12, 12, 12);
+    var uptime = Duration.zero;
     walletClock = () => now;
+    walletUptime = () => uptime;
     Data stored = (await t.runAsync(() => Security.setup('1234')))!;
     var unlocked = false;
     await t.pumpWidget(MaterialApp(
@@ -185,7 +188,14 @@ void main() {
     expect(n(stored['retryAt']), greaterThan(now.millisecondsSinceEpoch));
     state.key('1');
     expect(state.pin, isEmpty);
+    // Moving only the wall clock forward must not end the lockout.
     now = now.add(const Duration(seconds: 31));
+    await t.pump(const Duration(seconds: 1));
+    expect(n(state.currentSecurity['retryAt']), greaterThan(0));
+    state.key('1');
+    expect(state.pin, isEmpty);
+    // Real elapsed (monotonic) time does.
+    uptime += const Duration(seconds: 31);
     await t.pump(const Duration(seconds: 1));
     expect(state.currentSecurity['retryAt'], 0);
     state.pin = '1234';

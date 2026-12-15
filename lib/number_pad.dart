@@ -21,21 +21,40 @@ String evaluateEntryNumber(String raw) {
           .replaceFirst(RegExp(r'\.$'), '');
 }
 
+/// The result of an arithmetic entry such as "12+30", or null when the text
+/// is a plain number or not a complete expression yet.
+String? entryCalcPreview(String raw) {
+  final text = asciiDigits(raw).replaceAll(',', '').trim();
+  if (!RegExp(r'[0-9.]\s*[+\-×÷*/]\s*[0-9.]').hasMatch(text)) return null;
+  try {
+    final v = calculate(text);
+    if (!v.isFinite) return null;
+    return evaluateEntryNumber(text);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Shared transaction keypad. Swipe down to dismiss; Save stays in the form.
+/// With [value] it shows the calculator result above the keys while an
+/// arithmetic expression is being typed.
 class ReferenceNumberPad extends StatelessWidget {
   final ValueChanged<String> onKey;
   final VoidCallback onDone;
   final VoidCallback? onClear;
   final bool english;
+  final String? value;
   const ReferenceNumberPad(
       {super.key,
       required this.onKey,
       required this.onDone,
       this.onClear,
-      this.english = false});
+      this.english = false,
+      this.value});
   @override
   Widget build(BuildContext context) {
     final c = ReferencePalette.of(context), m = EntryMetrics(context);
+    final result = value == null ? null : entryCalcPreview(value!);
     return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragEnd: (d) {
@@ -46,10 +65,24 @@ class ReferenceNumberPad extends StatelessWidget {
             child: Padding(
                 padding: EdgeInsets.fromLTRB(
                     (m.width * .03).clamp(10, 16),
-                    26,
+                    result == null ? 8 : 2,
                     (m.width * .03).clamp(10, 16),
                     (m.height * .016).clamp(8, 16)),
-                child: LayoutBuilder(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (result != null)
+                    SizedBox(
+                        key: const ValueKey('number-pad-result'),
+                        height: 24,
+                        child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text('= $result',
+                                textDirection: TextDirection.ltr,
+                                style: TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: c.primary)))),
+                  LayoutBuilder(
                     builder: (context, box) => Wrap(
                             spacing: m.keyGap,
                             runSpacing: m.keyGap,
@@ -112,7 +145,8 @@ class ReferenceNumberPad extends StatelessWidget {
                                                             ].contains(k)
                                                                 ? c.primary
                                                                 : c.text))))))
-                            ])))));
+                            ]))
+                ]))));
   }
 }
 

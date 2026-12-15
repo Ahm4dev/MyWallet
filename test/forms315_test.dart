@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -26,15 +27,15 @@ void main() {
     }
     for (final e in {
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'
+          materialIconsPath,
+      'Noto Color Emoji': emojiFontPath
     }.entries) {
       final f = FontLoader(e.key)
         ..addFont(Future.value(
             ByteData.sublistView(File(e.value).readAsBytesSync())));
       await t.runAsync(f.load);
     }
-    Directory('../inspection/audit315').createSync(recursive:true);
+    Directory('$inspectionDir/audit315').createSync(recursive:true);
     final results = <Map<String, dynamic>>[];
     for (final width in [320.0, 393.0, 430.0])
       for (final english in [false, true])
@@ -122,7 +123,7 @@ void main() {
           };
           final before = jsonEncode(live.copy());
           for (final test in cases.entries) {
-            File('../inspection/audit315/current-form.txt')
+            File('$inspectionDir/audit315/current-form.txt')
                 .writeAsStringSync('$width/$english/$dark/${test.key}');
             test.value();
             await t.pumpAndSettle();
@@ -141,7 +142,7 @@ void main() {
                         find.byKey(const Key('forms315-frame'))),
                     img = await boundary.toImage(pixelRatio: 1),
                     data = await img.toByteData(format: ui.ImageByteFormat.png);
-                File('../inspection/audit315/native-${test.key}-${dark ? 'dark' : 'light'}.png')
+                File('$inspectionDir/audit315/native-${test.key}-${dark ? 'dark' : 'light'}.png')
                     .writeAsBytesSync(data!.buffer.asUint8List());
                 img.dispose();
               });
@@ -162,7 +163,7 @@ void main() {
           await t.pumpWidget(const SizedBox());
           await t.pumpAndSettle();
         }
-    File('../inspection/audit315/form-matrix-results.json')
+    File('$inspectionDir/audit315/form-matrix-results.json')
         .writeAsStringSync(jsonEncode(results));
   });
   testWidgets(

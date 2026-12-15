@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
@@ -38,7 +39,7 @@ void main() {
     }
     final emoji = FontLoader('Noto Color Emoji')
       ..addFont(Future.value(ByteData.sublistView(
-          File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf')
+          File(emojiFontPath)
               .readAsBytesSync())));
     await tester.runAsync(emoji.load);
     await tester.pumpWidget(RepaintBoundary(
@@ -72,8 +73,8 @@ void main() {
               find.byKey(const Key('bank-proof'))),
           picture = await boundary.toImage(pixelRatio: 2),
           bytes = await picture.toByteData(format: ui.ImageByteFormat.png);
-      Directory('../inspection/icons306').createSync(recursive: true);
-      File('../inspection/icons306/requested-icons.png')
+      Directory('$inspectionDir/icons306').createSync(recursive: true);
+      File('$inspectionDir/icons306/requested-icons.png')
           .writeAsBytesSync(bytes!.buffer.asUint8List());
       picture.dispose();
     });

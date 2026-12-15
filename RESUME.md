@@ -1,7 +1,14 @@
 # استئناف العمل
 
-الإصدار 3.0.26+426. المصدر والاختبارات والمرجع الحالي موجودون في هذه الحزمة. راجع RELEASE_NOTES_AR.md وVALIDATION_AR.md، وسجلات verification. التوقيع ومعرف التطبيق محفوظان. محركات الحسابات المالية لم تتغير.
+الإصدار 3.0.28+428. المصدر والاختبارات موجودة في هذه الحزمة. التغييرات في RELEASE_NOTES_AR.md ونتائج التحقق في VALIDATION_AR.md. التوقيع ومعرف التطبيق لم يتغيرا، ومحركات الحسابات المالية لم تتغير.
 
-أهم الملفات الحالية: pin_screen.dart، main.dart، reference_forms.dart، entry_sheet.dart، scrolling_page.dart، secondary_pages.dart، services.dart. اختبارات التعديل في test/release326_test.dart (and regression checks in test/release324_test.dart).
+أهم الملفات في هذا الإصدار:
+- services.dart: التخزين المشفر، وتسلسل الحفظ، والنسخة السابقة، وفحص أسعار العملات.
+- main.dart: قائمة انتظار التعديلات، وشاشة الاستعادة، والقفل بالساعة الأحادية، ومنع التصوير.
+- transaction_editor.dart: الاستهلاك من المصروف المقدم.
+- secondary_pages.dart: أرشيف المصروفات المقدمة والمستحقة.
+- MainActivity.kt: مفتاح Android Keystore.
 
-يحتاج البناء إلى Flutter 3.24.5 وJDK 17 الكامل وAndroid SDK 35، وقد تتطلب بعض الاعتماديات SDK 34. استخدم CI=true لتجنب كشف بيئة الاستضافة أثناء تهيئة Flutter.
+اختبارات هذا الإصدار في test/release328_test.dart.
+
+يحتاج البناء إلى Flutter 3.24.5 وJDK 17 الكامل وAndroid SDK 35، وقد تتطلب بعض الاعتماديات SDK 34.

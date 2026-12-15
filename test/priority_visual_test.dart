@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -27,9 +28,9 @@ void main() {
       await tester.runAsync(() => loader.load());
     }
     for (final entry in {
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf',
+      'Noto Color Emoji': emojiFontPath,
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'
+          materialIconsPath
     }.entries) {
       final loader = FontLoader(entry.key)
         ..addFont(Future.value(
@@ -49,7 +50,7 @@ void main() {
             find.byKey(const Key('frame')));
         final image = await boundary.toImage(pixelRatio: 1),
             data = await image.toByteData(format: ui.ImageByteFormat.png);
-        File('../inspection/subpages/native-$name.png')
+        File('$inspectionDir/subpages/native-$name.png')
             .writeAsBytesSync(data!.buffer.asUint8List());
         image.dispose();
       });

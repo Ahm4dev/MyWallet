@@ -5,6 +5,7 @@ import 'package:excel/excel.dart' hide Data;
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import 'engine.dart';
+import 'debt_plan.dart';
 import 'integrity.dart';
 import 'original_metadata.dart';
 
@@ -225,8 +226,15 @@ class WalletExcel {
     return '${OriginalData.values['headingAliases'][normalized] ?? normalized}';
   }
 
-  static List<dynamic> columns(String name) =>
-      List<dynamic>.from(OriginalData.values['excelColumns'][name] ?? []);
+  static List<dynamic> columns(String name) => [
+        ...List<dynamic>.from(OriginalData.values['excelColumns'][name] ?? []),
+        // Installment plan of receivables and payables.
+        if (name == 'الديون') ...[
+          ['عدد الأقساط', 'Installments'],
+          ['تاريخ أول قسط', 'First installment'],
+          ['تكرار الأقساط', 'Installment frequency']
+        ]
+      ];
   static List<String> aliases(dynamic key) =>
       key is List ? List<String>.from(key) : ['$key', english('$key')];
   static bool yes(dynamic v) =>
@@ -674,7 +682,7 @@ class WalletExcel {
             .toList());
     add(
         'الديون',
-        ['t', 't', 'm', 't', 'm', 'd', 'd', 't'],
+        ['t', 't', 'm', 't', 'm', 'd', 'd', 't', 'n', 'd', 't'],
         w
             .list('debts')
             .map<List<dynamic>>((d) => [
@@ -685,7 +693,16 @@ class WalletExcel {
                   c(d['paid']),
                   d['date'],
                   d['due'] ?? '',
-                  d['note'] ?? ''
+                  d['note'] ?? '',
+                  w.debtPlan(d)?['n'] ?? '',
+                  w.debtPlan(d)?['start'] ?? '',
+                  w.debtPlan(d) == null
+                      ? ''
+                      : tr({
+                          'w': 'أسبوعيًا',
+                          'm': 'شهريًا',
+                          'q': 'كل 3 أشهر'
+                        }[w.debtPlan(d)!['every']]!)
                 ])
             .toList());
     add(
@@ -1238,7 +1255,21 @@ class WalletExcel {
               'due': date(r[6]),
               'note': '${r[7]}',
               'payments': <Data>[],
-              'txIds': <String>[]
+              'txIds': <String>[],
+              if (r.length > 10 &&
+                  n(asciiDigits('${r[8]}')) >= 2 &&
+                  date(r[9]).isNotEmpty)
+                'plan': {
+                  'n': n(asciiDigits('${r[8]}')).toInt(),
+                  'start': date(r[9]),
+                  'every': RegExp(r'أسبوع|week', caseSensitive: false)
+                          .hasMatch('${r[10]}')
+                      ? 'w'
+                      : RegExp(r'3|ربع|quarter', caseSensitive: false)
+                              .hasMatch('${r[10]}')
+                          ? 'q'
+                          : 'm'
+                }
             })
         .toList();
     for (final row in get('الذهب')) {
@@ -1761,17 +1792,64 @@ class WalletExcel {
     return w;
   }
 
+  /// Maps each sheet name to its worksheet XML path using workbook.xml and
+  /// its relationships, so reordered or renamed sheets still match.
+  static Map<String, String> sheetPaths(Archive archive) {
+    String? text(String name) {
+      final f = archive.files.where((f) => f.name == name).firstOrNull;
+      return f == null ? null : utf8.decode(f.content as List<int>);
+    }
+
+    final workbook = text('xl/workbook.xml'),
+        rels = text('xl/_rels/workbook.xml.rels');
+    if (workbook == null || rels == null) return {};
+    final targets = <String, String>{};
+    for (final r in XmlDocument.parse(rels)
+        .descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'Relationship')) {
+      final id = r.getAttribute('Id'), target = r.getAttribute('Target');
+      if (id == null || target == null) continue;
+      targets[id] = target.startsWith('/')
+          ? target.substring(1)
+          : 'xl/${target.replaceFirst(RegExp(r'^\./'), '')}';
+    }
+    final out = <String, String>{};
+    for (final s in XmlDocument.parse(workbook)
+        .descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'sheet')) {
+      final name = s.getAttribute('name'),
+          rid = s.attributes
+              .where((a) => a.name.local == 'id')
+              .firstOrNull
+              ?.value;
+      if (name != null && rid != null && targets[rid] != null) {
+        out[name] = targets[rid]!;
+      }
+    }
+    return out;
+  }
+
+  static const maxUnzippedBytes = 150 * 1024 * 1024, maxZipEntries = 2000;
+
   static Wallet decode(Uint8List bytes) {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    // Refuse zip bombs before the Excel parser inflates every entry.
+    if (archive.files.length > maxZipEntries ||
+        archive.files.fold<int>(0, (sum, f) => sum + f.size) >
+            maxUnzippedBytes) {
+      throw const FormatException('ملف Excel غير مدعوم / Unsupported Excel file');
+    }
     final book = Excel.decodeBytes(bytes),
-        archive = ZipDecoder().decodeBytes(bytes),
+        paths = sheetPaths(archive),
         tables = <String, List<List<dynamic>>>{};
     var ordinal = 0;
     for (final entry in book.tables.entries) {
       ordinal++;
+      final path = paths[entry.key] ?? 'xl/worksheets/sheet$ordinal.xml';
       final cached = <String, dynamic>{},
-          file = archive.files
-              .where((f) => f.name == 'xl/worksheets/sheet$ordinal.xml')
-              .firstOrNull;
+          file = archive.files.where((f) => f.name == path).firstOrNull;
       if (file != null) {
         final doc = XmlDocument.parse(utf8.decode(file.content as List<int>));
         for (final cell in doc.descendants

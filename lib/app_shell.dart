@@ -1,0 +1,719 @@
+part of 'main.dart';
+
+// App shell: startup, storage, locking and recovery. Split out of main.dart.
+
+class WalletApp extends StatefulWidget {
+  final Storage? storageOverride;
+  final bool testMode;
+  const WalletApp({super.key, this.storageOverride, this.testMode = false});
+  @override
+  State<WalletApp> createState() => WalletAppState();
+}
+
+class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
+  void lockNow() {
+    nav.currentState?.popUntil((route) => route.isFirst);
+    setState(() => locked = true);
+  }
+
+  Wallet wallet = Wallet();
+  Storage? storage;
+  Data security = {};
+  bool loading = true, locked = false, saving = false;
+  String? fatal;
+  Timer? timer;
+  DateTime? backgroundAt;
+  bool externalFlow = false;
+  bool authenticating = false;
+  void allowExternalFlow() => externalFlow = true;
+  final nav = GlobalKey<NavigatorState>();
+  final notices = AppNoticeController();
+  final revision = ValueNotifier<int>(0);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    init();
+  }
+
+  /// Every change to the wallet (user edits and background processing) runs
+  /// through this queue, so they never interleave or overwrite each other.
+  Completer<void>? _walletBusy;
+  Future<T> exclusive<T>(Future<T> Function() job) async {
+    while (_walletBusy != null) {
+      await _walletBusy!.future;
+    }
+    final done = _walletBusy = Completer<void>();
+    try {
+      return await job();
+    } finally {
+      _walletBusy = null;
+      done.complete();
+    }
+  }
+
+  Future<void> init() async {
+    try {
+      storage = widget.storageOverride ?? await Storage.open();
+      if (!widget.testMode) unawaited(cleanExports());
+      wallet = await storage!.load();
+      if (wallet.s['setup'] != 1 &&
+          (wallet.accounts.isNotEmpty ||
+              wallet.transactions.isNotEmpty ||
+              wallet.list('bud').isNotEmpty ||
+              wallet.list('goals').isNotEmpty ||
+              wallet.base != 'USD')) {
+        wallet.s['setup'] = 1;
+        await storage!.save(wallet);
+      }
+      security = await storage!.security();
+      await applyScreenPrivacy();
+      locked = security['hash'] != null;
+      try {
+        if (!widget.testMode) await Reminders.init();
+      } catch (e) {
+        logQuiet('Reminders.init', e);
+      }
+      if (!locked) await autoProcess();
+    } catch (e) {
+      fatal = '$e';
+    }
+    if (mounted) setState(() => loading = false);
+    if (!widget.testMode) {
+      timer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!locked && !loading && fatal == null) autoProcess();
+      });
+    }
+  }
+
+  bool processing = false;
+  Future<void> autoProcess() async {
+    if (saving || processing || storage == null || fatal != null) return;
+    processing = true;
+    try {
+      await exclusive(() async {
+        final old = wallet.copy(), before = jsonEncode(old);
+        try {
+          final changed = wallet.processRecurring(
+                  validateSnapshot: wallet.validateFinancialIntegrity) +
+              wallet.processPlans();
+          if (changed > 0 || before != jsonEncode(wallet.s)) {
+            wallet.reconcileRecords();
+            wallet.validateFinancialIntegrity();
+            await storage!.save(wallet);
+          }
+        } catch (e) {
+          wallet.s = old;
+          if (mounted) {
+            notices.show('$e', isError: true);
+          }
+        }
+      });
+    } finally {
+      processing = false;
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Recovery actions for an unreadable wallet file.
+  Future<void> restoreBackup() async {
+    final previous = await storage!.loadBackup();
+    if (previous == null) {
+      notices.show('لا توجد نسخة سابقة سليمة / No readable previous copy',
+          isError: true);
+      return;
+    }
+    await adoptRecovered(previous);
+  }
+
+  Future<void> adoptRecovered(Wallet next) async {
+    next.validate();
+    next.validateFinancialIntegrity();
+    await storage!.save(next);
+    wallet = next;
+    security = await storage!.security();
+    locked = security['hash'] != null;
+    setState(() => fatal = null);
+    if (!locked) await autoProcess();
+  }
+
+  Future<void> importRecovery() async {
+    try {
+      allowExternalFlow();
+      final f = await FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['json', 'xlsx'],
+          withData: true);
+      if (f == null) return;
+      final selected = f.files.single;
+      final bytes = selected.bytes ?? await File(selected.path!).readAsBytes();
+      final ext = '${selected.extension}'.toLowerCase();
+      await adoptRecovered(await compute(decodeImportJob, [bytes, ext]));
+    } catch (e) {
+      notices.show('$e', isError: true);
+    }
+  }
+
+  Future<void> shareDamaged() async {
+    try {
+      allowExternalFlow();
+      final f = await storage!.exportDamaged();
+      if (f != null) await Share.shareXFiles([XFile(f.path)]);
+    } catch (e) {
+      notices.show('$e', isError: true);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (authenticating) return;
+    if (state == AppLifecycleState.paused && security['hash'] != null) {
+      backgroundAt ??= walletClock();
+      if (!externalFlow && n(security['delay']) == 0) {
+        nav.currentState?.popUntil((route) => route.isFirst);
+        setState(() => locked = true);
+      }
+    }
+    if (state == AppLifecycleState.resumed) {
+      if (externalFlow) {
+        externalFlow = false;
+        backgroundAt = null;
+      } else if (backgroundAt != null && security['hash'] != null) {
+        final elapsed = walletClock().difference(backgroundAt!).inMilliseconds;
+        if (elapsed < 0 || elapsed >= n(security['delay']) * 1000) {
+          nav.currentState?.popUntil((route) => route.isFirst);
+          setState(() => locked = true);
+        }
+        backgroundAt = null;
+      }
+      if (!locked) autoProcess();
+    }
+  }
+
+  Future<void> mutate(void Function() fn) async {
+    if (saving || fatal != null) throw StateError('الحفظ غير متاح');
+    saving = true;
+    try {
+      await exclusive(() async {
+        final old = wallet.copy();
+        try {
+          fn();
+          wallet.reconcileRecords();
+          wallet.validate();
+          wallet.validateFinancialIntegrity();
+          await storage!.save(wallet);
+        } catch (_) {
+          wallet.s = old;
+          rethrow;
+        }
+      });
+    } finally {
+      saving = false;
+      revision.value++;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> setScreenPrivacy(bool enabled) async {
+    final previous = screenPrivacy;
+    const channel = MethodChannel('mywallet/platform');
+    if (!widget.testMode) await channel.invokeMethod('secure', enabled);
+    try {
+      await mutate(() => wallet.s['secureScreen'] = enabled);
+    } catch (_) {
+      if (!widget.testMode) await channel.invokeMethod('secure', previous);
+      rethrow;
+    }
+  }
+
+  /// Screenshot/app-switcher protection. Unless the user has chosen
+  /// explicitly, it is on whenever a PIN is set.
+  bool get screenPrivacy => wallet.s['secureScreen'] is bool
+      ? wallet.s['secureScreen'] == true
+      : security['hash'] != null;
+
+  Future<void> applyScreenPrivacy() async {
+    if (widget.testMode) return;
+    try {
+      await const MethodChannel('mywallet/platform')
+          .invokeMethod('secure', screenPrivacy);
+    } catch (e) {
+      logQuiet('secureScreen', e);
+    }
+  }
+
+  Future<void> setSecurity(Data value) async {
+    await storage!.saveSecurity(value);
+    revision.value++;
+    setState(() => security = value);
+    if (value['hash'] == null) await applyScreenPrivacy();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    notices.dispose();
+    revision.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final en = wallet.s['lang'] == 'en';
+    final mode = wallet.s['theme'];
+    ThemeData theme(Brightness b) {
+      final colors = ReferencePalette(
+          '${wallet.s['pal'] ?? 'teal'}', b == Brightness.dark);
+      final text = TextStyle(
+          fontFamily: 'Cairo',
+          fontSize: 14,
+          height: 1.55,
+          letterSpacing: 0,
+          wordSpacing: 0,
+          fontWeight: FontWeight.w400,
+          color: colors.text);
+      return ThemeData(
+          useMaterial3: true,
+          fontFamily: 'Cairo',
+          fontFamilyFallback: const ['Noto Color Emoji'],
+          brightness: b,
+          extensions: [colors],
+          textTheme: TextTheme(
+              displayLarge:
+                  text.copyWith(fontSize: 32, fontWeight: FontWeight.w800),
+              displayMedium:
+                  text.copyWith(fontSize: 28, fontWeight: FontWeight.w800),
+              displaySmall:
+                  text.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
+              headlineLarge:
+                  text.copyWith(fontSize: 22, fontWeight: FontWeight.w800),
+              headlineMedium:
+                  text.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
+              headlineSmall:
+                  text.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
+              bodyLarge: text,
+              bodyMedium: text,
+              bodySmall: text.copyWith(fontSize: 11, color: colors.muted),
+              titleLarge:
+                  text.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
+              titleMedium:
+                  text.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+              titleSmall:
+                  text.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+              labelLarge:
+                  text.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+              labelMedium:
+                  text.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
+              labelSmall:
+                  text.copyWith(fontSize: 11, fontWeight: FontWeight.w600)),
+          colorScheme: ColorScheme.fromSeed(seedColor: colors.primary, brightness: b)
+              .copyWith(
+                  primary: colors.primary,
+                  secondary: colors.primaryEnd,
+                  onPrimary: colors.onPrimary,
+                  onSecondary: colors.onPrimary,
+                  surface: colors.surface,
+                  onSurface: colors.text,
+                  onSurfaceVariant: colors.textSecondary,
+                  surfaceContainerHighest: colors.panel,
+                  outline: colors.borderStrong,
+                  outlineVariant: colors.border,
+                  error: colors.expense,
+                  onError: colors.onPrimary),
+          scaffoldBackgroundColor: colors.background,
+          dividerColor: colors.border,
+          dividerTheme:
+              DividerThemeData(color: colors.border, thickness: 1, space: 1),
+          iconTheme: IconThemeData(color: colors.textSecondary, size: 21),
+          appBarTheme: AppBarTheme(
+              centerTitle: false,
+              scrolledUnderElevation: 0,
+              backgroundColor: colors.background,
+              foregroundColor: colors.text,
+              systemOverlayStyle: walletSystemChrome(colors)),
+          cardTheme: CardTheme(
+              color: colors.surface,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: colors.border))),
+          listTileTheme: ListTileThemeData(
+              titleTextStyle:
+                  text.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+              subtitleTextStyle:
+                  text.copyWith(fontSize: 12, color: colors.muted),
+              dense: true),
+          textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                  textStyle: text.copyWith(
+                      fontSize: 12, fontWeight: FontWeight.w700))),
+          dialogTheme: DialogTheme(
+              titleTextStyle:
+                  text.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
+              contentTextStyle: text,
+              backgroundColor: colors.surface,
+              surfaceTintColor: Colors.transparent),
+          bottomSheetTheme: BottomSheetThemeData(
+              backgroundColor: colors.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20)))),
+          inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: colors.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.borderStrong)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.borderStrong)), labelStyle: text.copyWith(fontSize: 12, color: colors.muted), contentPadding: const EdgeInsets.all(12)),
+          navigationBarTheme: const NavigationBarThemeData(height: 72),
+          // Android's zoom transition, unchanged except for the dark scrim.
+          pageTransitionsTheme: const PageTransitionsTheme(builders: {
+            TargetPlatform.android: WalletZoomTransitionsBuilder(),
+          }),
+          filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(foregroundColor: colors.onPrimary, backgroundColor: colors.primary, minimumSize: const Size(100, 40), textStyle: text.copyWith(fontSize: 14, fontWeight: FontWeight.w600), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)))));
+    }
+
+    return MaterialApp(
+        builder: (context, child) {
+          final media = MediaQuery.of(context),
+              rootSize = referenceTextFactor(media.size.width) * 16;
+          return MediaQuery(
+              data: media.copyWith(
+                  textScaler: ReferencePlatformTextScaler(
+                      media.textScaler, rootSize / 16)),
+              child: AppNoticeHost(controller: notices, child: child!));
+        },
+        navigatorKey: nav,
+        title: 'MyWallet',
+        debugShowCheckedModeBanner: false,
+        theme: theme(Brightness.light),
+        darkTheme: theme(Brightness.dark),
+        themeMode: mode == 'dark'
+            ? ThemeMode.dark
+            : mode == 'light'
+                ? ThemeMode.light
+                : ThemeMode.system,
+        locale: Locale(en ? 'en' : 'ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: loading
+            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            : fatal != null
+                ? RecoveryScreen(
+                    error: fatal!,
+                    english: en,
+                    canRecover: storage != null,
+                    restoreBackup: restoreBackup,
+                    importBackup: importRecovery,
+                    shareDamaged: shareDamaged)
+                : locked
+                    ? LockScreen(
+                        security: security,
+                        onAuthenticationActivity: (active) {
+                          authenticating = active;
+                          if (active) backgroundAt = null;
+                        },
+                        save: setSecurity,
+                        onUnlock: () async {
+                          setState(() => locked = false);
+                          await autoProcess();
+                        })
+                    : wallet.s['setup'] != 1
+                        ? SetupScreen(wallet: wallet, mutate: mutate)
+                        : WalletHome(app: this));
+  }
+}
+
+/// Shown when the wallet file cannot be read. Nothing is overwritten until
+/// the user picks a recovery action.
+class RecoveryScreen extends StatefulWidget {
+  final String error;
+  final bool english, canRecover;
+  final Future<void> Function() restoreBackup, importBackup, shareDamaged;
+  const RecoveryScreen(
+      {super.key,
+      required this.error,
+      required this.english,
+      required this.canRecover,
+      required this.restoreBackup,
+      required this.importBackup,
+      required this.shareDamaged});
+  @override
+  State<RecoveryScreen> createState() => _RecoveryScreenState();
+}
+
+class _RecoveryScreenState extends State<RecoveryScreen> {
+  bool busy = false;
+  String tr(String ar, String en) => widget.english ? en : ar;
+  Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+      appBar: AppBar(
+          title:
+              DisplayText(tr('تعذّر قراءة البيانات', 'Unable to read data'))),
+      body: ListView(padding: const EdgeInsets.all(24), children: [
+        DisplayText(tr(
+            'لم يتم حذف الملف الأصلي أو استبداله. اختر طريقة الاستعادة:',
+            'The original file was not deleted or replaced. Choose how to recover:')),
+        const SizedBox(height: 16),
+        if (widget.canRecover) ...[
+          FilledButton.icon(
+              key: const ValueKey('recover-backup'),
+              onPressed: busy ? null : () => run(widget.restoreBackup),
+              icon: const Icon(Icons.history),
+              label: Text(tr('استعادة آخر نسخة محفوظة سليمة',
+                  'Restore the last good saved copy'))),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+              key: const ValueKey('recover-import'),
+              onPressed: busy ? null : () => run(widget.importBackup),
+              icon: const Icon(Icons.file_upload_outlined),
+              label: Text(tr('استيراد نسخة احتياطية (JSON / Excel)',
+                  'Import a backup (JSON / Excel)'))),
+          const SizedBox(height: 10),
+          TextButton.icon(
+              key: const ValueKey('recover-share'),
+              onPressed: busy ? null : () => run(widget.shareDamaged),
+              icon: const Icon(Icons.share_outlined),
+              label: Text(tr('مشاركة الملف التالف لاستعادته يدويًا',
+                  'Share the damaged file for manual recovery'))),
+        ],
+        if (busy) const LinearProgressIndicator(),
+        const SizedBox(height: 20),
+        SelectableText(widget.error,
+            style: TextStyle(
+                fontSize: 12, color: Theme.of(context).colorScheme.error))
+      ]));
+}
+
+/// Monotonic time since app start. Unlike the wall clock it cannot be moved
+/// by changing the phone's date, so it bounds the PIN lockout.
+final Stopwatch _uptime = Stopwatch()..start();
+Duration Function() walletUptime = () => _uptime.elapsed;
+
+class LockScreen extends StatefulWidget {
+  final Data security;
+  final Future<void> Function() onUnlock;
+  final Future<void> Function(Data) save;
+  final VoidCallback? onCancel;
+  final String? prompt;
+  final bool allowBiometrics;
+  final ValueChanged<bool>? onAuthenticationActivity;
+  const LockScreen(
+      {super.key,
+      required this.security,
+      required this.onUnlock,
+      required this.save,
+      this.onCancel,
+      this.prompt,
+      this.allowBiometrics = true,
+      this.onAuthenticationActivity});
+  @override
+  State<LockScreen> createState() => _LockState();
+}
+
+class _LockState extends State<LockScreen> {
+  String pin = '', error = '';
+  late Data currentSecurity = Map<String, dynamic>.from(widget.security);
+  Future<void> persist(Data value) async {
+    await widget.save(value);
+    if (mounted) setState(() => currentSecurity = value);
+  }
+
+  @override
+  void didUpdateWidget(covariant LockScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.security, widget.security))
+      currentSecurity = Map<String, dynamic>.from(widget.security);
+  }
+
+  bool busy = false;
+  Timer? countdown;
+  bool get english => Localizations.localeOf(context).languageCode == 'en';
+  String tr(String ar, String en) => english ? en : ar;
+
+  /// Lockout remaining at [lockStart] (monotonic uptime). The lock ends only
+  /// when both the wall clock and the monotonic clock agree, so moving the
+  /// phone's date forward no longer skips it.
+  int lockMs = 0, ticks = 0;
+  Duration? lockStart;
+  int get lockDuration => n(currentSecurity['lockMs']) > 0
+      ? n(currentSecurity['lockMs']).toInt()
+      : 600000;
+  int remaining() {
+    final retryAt = n(currentSecurity['retryAt']);
+    if (retryAt <= 0) return 0;
+    final wall = (retryAt - walletClock().millisecondsSinceEpoch)
+            .clamp(0, lockDuration)
+            .toInt(),
+        mono = lockStart == null
+            ? 0
+            : max(0, lockMs - (walletUptime() - lockStart!).inMilliseconds);
+    return max(wall, mono);
+  }
+
+  void startLockClock() {
+    final retryAt = n(currentSecurity['retryAt']);
+    if (retryAt <= 0) return;
+    final left = n(currentSecurity['lockLeft']);
+    lockMs = (left > 0 ? left : retryAt - walletClock().millisecondsSinceEpoch)
+        .clamp(0, lockDuration)
+        .toInt();
+    lockStart = walletUptime();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    startLockClock();
+    if (widget.allowBiometrics &&
+        currentSecurity['bio'] == true &&
+        remaining() <= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) biometric();
+      });
+    }
+    countdown = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || n(currentSecurity['retryAt']) <= 0) return;
+      final left = remaining();
+      if (left <= 0) {
+        final next = {...currentSecurity, 'retryAt': 0, 'lockLeft': 0};
+        setState(() => currentSecurity = next);
+        widget.save(next).catchError((Object e) => logQuiet('lock', e));
+      } else {
+        setState(() {});
+        if (++ticks % 3 == 0) {
+          currentSecurity = {...currentSecurity, 'lockLeft': left};
+          widget
+              .save(currentSecurity)
+              .catchError((Object e) => logQuiet('lock', e));
+        }
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    countdown?.cancel();
+    super.dispose();
+  }
+
+  Future<void> check() async {
+    if (busy) return;
+    final now = walletClock().millisecondsSinceEpoch;
+    if (remaining() > 0) return;
+    setState(() => busy = true);
+    try {
+      final verified = await Security.verify(pin, currentSecurity);
+      if (!mounted) return;
+      if (verified) {
+        await persist(
+            {...currentSecurity, 'failures': 0, 'retryAt': 0, 'lockLeft': 0});
+        if (mounted) await widget.onUnlock();
+        return;
+      }
+      final failures = n(currentSecurity['failures']).toInt() + 1,
+          duration = failures % 5 == 0
+              ? min(600, 30 * pow(2, failures ~/ 5 - 1)).toInt() * 1000
+              : 0;
+      await persist({
+        ...currentSecurity,
+        'failures': failures,
+        'retryAt': duration > 0 ? now + duration : 0,
+        'lockMs': duration,
+        'lockLeft': duration
+      });
+      if (duration > 0) {
+        lockMs = duration;
+        lockStart = walletUptime();
+      }
+      if (mounted) setState(() => error = tr('رمز غير صحيح', 'Incorrect PIN'));
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
+    if (mounted) {
+      setState(() {
+        busy = false;
+        pin = '';
+      });
+    }
+  }
+
+  Future<void> biometric() async {
+    if (busy || !widget.allowBiometrics || currentSecurity['bio'] != true)
+      return;
+    setState(() => busy = true);
+    widget.onAuthenticationActivity?.call(true);
+    try {
+      final local = LocalAuthentication();
+      final verified = await local.canCheckBiometrics &&
+          await local.authenticate(
+              localizedReason: tr('افتح MyWallet', 'Unlock MyWallet'),
+              options: const AuthenticationOptions(biometricOnly: true));
+      if (!mounted) return;
+      if (verified)
+        await widget.onUnlock();
+      else
+        setState(() => error = tr('تعذّر التحقق بالبصمة. أدخل الرمز السري.',
+            'Could not verify biometrics. Enter your PIN.'));
+    } catch (_) {
+      if (mounted)
+        setState(() => error = tr('تعذّر التحقق بالبصمة. أدخل الرمز السري.',
+            'Could not verify biometrics. Enter your PIN.'));
+    } finally {
+      widget.onAuthenticationActivity?.call(false);
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void key(String value) {
+    if (busy || remaining() > 0) {
+      return;
+    }
+    if (value == 'back') {
+      setState(() => pin = pin.isEmpty ? '' : pin.substring(0, pin.length - 1));
+      return;
+    }
+    if (pin.length >= (currentSecurity['len'] == 4 ? 4 : 6)) return;
+    setState(() => pin += value);
+    if (pin.length == (currentSecurity['len'] == 4 ? 4 : 6)) check();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = (remaining() / 1000).ceil();
+    return PinSurface(
+        title: widget.prompt ?? tr('محفظتي', 'MyWallet'),
+        subtitle: tr('أدخل الرمز السري', 'Enter your PIN'),
+        pin: pin,
+        length: currentSecurity['len'] == 4 ? 4 : 6,
+        busy: busy,
+        error: seconds > 0
+            ? '${tr('حاول مرة أخرى بعد', 'Try again in')} $seconds ${tr('ثانية', 'seconds')}'
+            : error,
+        onKey: key,
+        onCancel: widget.onCancel,
+        onBiometric: widget.allowBiometrics && currentSecurity['bio'] == true
+            ? biometric
+            : null,
+        onHelp: widget.onCancel != null
+            ? null
+            : () => showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                        title: Text(tr('نسيت الرمز؟', 'Forgot your PIN?')),
+                        content: Text(tr(
+                            'بياناتك محفوظة ولن تُحذف. افتح التطبيق بالرمز أو بالبصمة إذا كانت مفعّلة.',
+                            'Your data is preserved. Unlock with your PIN or enabled biometrics.')),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: Text(tr('إغلاق', 'Close')))
+                        ])));
+  }
+}

@@ -73,8 +73,10 @@ void main() {
     sequence = 0;
     final bytes = WalletExcel.encode(
         Wallet.decode(Map<String, dynamic>.from(c['input'])));
-    File('../inspection/parity/native-excel-${c['lang']}.xlsx')
-        .writeAsBytesSync(bytes);
+    final out = Directory(
+        '${Platform.environment['MYWALLET_INSPECTION'] ?? '${Directory.systemTemp.path}/mywallet_inspection'}/parity')
+      ..createSync(recursive: true);
+    File('${out.path}/native-excel-${c['lang']}.xlsx').writeAsBytesSync(bytes);
     final roundtrip = WalletExcel.decode(bytes);
     for (final key in [
       'accs',

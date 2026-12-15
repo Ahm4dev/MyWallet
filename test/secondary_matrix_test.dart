@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -24,9 +25,9 @@ void main() {
       await tester.runAsync(() => loader.load());
     }
     for (final entry in {
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf',
+      'Noto Color Emoji': emojiFontPath,
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'
+          materialIconsPath
     }.entries) {
       final loader = FontLoader(entry.key)
         ..addFont(Future.value(
@@ -55,7 +56,7 @@ void main() {
           'sec': 'الأمان والخصوصية',
           'data': 'النسخ الاحتياطي',
           'cat': 'التصنيفات',
-          'debt': 'الديون والحقوق',
+          'debt': 'الحقوق والالتزامات',
           'pe': 'المصروف المقدم والمستحق',
           'rcn': 'تسويات الأرصدة',
           'rec': 'الحركات المتكررة',

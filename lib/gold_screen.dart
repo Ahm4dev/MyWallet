@@ -161,7 +161,9 @@ class _GoldScreenState extends State<GoldScreen> {
           try {
             final q = await market.quote(selection: '${w.s['sg'] ?? 'auto'}');
             await widget.mutate(() => market.apply(w, q));
-          } catch (_) {}
+          } catch (e) {
+            logQuiet('gold quote', e);
+          }
         }(),
         () async {
           final h = await market.history(selection: '${w.s['ghs'] ?? 'auto'}');
@@ -171,7 +173,9 @@ class _GoldScreenState extends State<GoldScreen> {
         () async {
           try {
             intraday = await market.intraday();
-          } catch (_) {}
+          } catch (e) {
+            logQuiet('gold intraday', e);
+          }
         }()
       ]);
       final analytics =

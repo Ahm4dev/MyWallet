@@ -9,7 +9,7 @@ void main(){testWidgets('More domain screens and settings render and return with
  final storage=ReferenceMemoryStorage(wallet);
  await tester.pumpWidget(WalletApp(storageOverride:storage,testMode:true));await tester.pumpAndSettle();
  tester.widget<ReferenceNavigation>(find.byType(ReferenceNavigation)).onChanged(5);await tester.pumpAndSettle();
- for(final label in ['المقدم والمستحق','الديون والحقوق','تسويات الأرصدة','الحركات المتكررة','المهام والملاحظات','الإعدادات']){
+ for(final label in ['المقدم والمستحق','الحقوق والالتزامات','تسويات الأرصدة','الحركات المتكررة','المهام والملاحظات','الإعدادات']){
    final link=find.text(label).first;await tester.ensureVisible(link);await tester.tap(link);await tester.pumpAndSettle();expect(tester.takeException(),isNull,reason:label);
    if(label=='المهام والملاحظات'){await tester.tap(find.text('📝 الملاحظات'));await tester.pumpAndSettle();expect(tester.takeException(),isNull);}
    Navigator.of(tester.element(find.byType(Scaffold).last)).pop();await tester.pumpAndSettle();

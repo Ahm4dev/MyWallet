@@ -140,13 +140,38 @@ void main() {
     await t.pumpAndSettle();
   });
   testWidgets(
-      'Regular transaction pickers exclude prepaid/accrued/gold accounts; linked existing movement retains its account',
+      'Regular account pickers exclude accrued/gold accounts; prepaid appears last in the expense account strip; linked existing movement retains its account',
       (t) async {
     final w = fixture(), home = await launch(t, fixture());
     home.transactionForm();
     await t.pumpAndSettle();
     expect(find.byType(TransactionEditor), findsOneWidget);
+    // Prepaid expenses with a balance are offered at the end of the same
+    // account strip (no separate row), for expenses only.
+    expect(find.text('من مصروف مقدم'), findsNothing);
+    expect(find.text('Rent'), findsOneWidget);
+    // Rent sits in the same horizontal strip as the regular accounts, after them.
+    final strip = find
+        .ancestor(
+            of: find.text('Rent'),
+            matching: find.byWidgetPredicate((w) =>
+                w is SingleChildScrollView &&
+                w.scrollDirection == Axis.horizontal))
+        .first;
+    final inStrip = find
+        .descendant(of: strip, matching: find.byType(Text))
+        .evaluate()
+        .map((e) => (e.widget as Text).data ?? '')
+        .toList();
+    expect(inStrip, contains('Cash'));
+    expect(inStrip, contains('Bank'));
+    expect(inStrip.indexOf('Rent'), greaterThan(inStrip.indexOf('Bank')));
+    expect(inStrip.indexOf('Rent'), greaterThan(inStrip.indexOf('Cash')));
+    await t.tap(find.text('↗ إيراد'));
+    await t.pumpAndSettle();
     expect(find.text('Rent'), findsNothing);
+    await t.tap(find.text('↙ مصروف'));
+    await t.pumpAndSettle();
     expect(find.text('Bills'), findsNothing);
     expect(find.text('Gold'), findsNothing);
     expect(find.text('Cash'), findsWidgets);

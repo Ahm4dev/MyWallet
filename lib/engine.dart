@@ -41,7 +41,8 @@ double amount(String s) {
       .replaceAll('٬', '')
       .replaceAll('٫', '.')
       .trim());
-  if (v == null || !v.isFinite) {
+  // Above ~1e13 units doubles can no longer hold cents exactly.
+  if (v == null || !v.isFinite || v.abs() >= 1e13) {
     throw const FormatException('مبلغ غير صحيح / Invalid amount');
   }
   return v * 100;
@@ -2514,6 +2515,29 @@ class Wallet {
 
   void deleteRecord(String key, String rid) =>
       s[key] = list(key).where((r) => r['id'] != rid).toList();
+
+  /// Deletes an account together with every transaction, recurring rule and
+  /// reconciliation that references it (used for archived prepaid/accrued
+  /// accounts). Linked side effects are undone through [removeTx].
+  void deleteAccountWithHistory(String aid) {
+    // Remove what was taken out of the account (consumption, accruals) before
+    // what was paid into it (funding, settlements). Removing funding first
+    // leaves consumption uncovered, and the whole delete was refused.
+    final linked = transactions
+        .where((t) => t['acc'] == aid || t['to'] == aid)
+        .toList()
+      ..sort((a, b) {
+        final rank = (a['acc'] == aid ? 0 : 1) - (b['acc'] == aid ? 0 : 1);
+        return rank != 0 ? rank : '${b['date']}'.compareTo('${a['date']}');
+      });
+    for (final t in linked) {
+      if (transactions.any((x) => x['id'] == t['id'])) removeTx('${t['id']}');
+    }
+    s['rec'] =
+        list('rec').where((r) => r['acc'] != aid && r['to'] != aid).toList();
+    s['rcn'] = list('rcn').where((r) => r['acc'] != aid).toList();
+    deleteRecord('accs', aid);
+  }
   void newDebt(Data d, String? aid) {
     d['paid'] = 0;
     d['txIds'] = <String>[];

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -70,7 +71,7 @@ void main() {
   testWidgets(
       'Budget meters match original CSS dimensions, fill values and colors',
       (t) async {
-    Directory('../inspection/audit308').createSync(recursive: true);
+    Directory('$inspectionDir/audit308').createSync(recursive: true);
     await t.binding.setSurfaceSize(const Size(393, 852));
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetDevicePixelRatio);
@@ -125,14 +126,14 @@ void main() {
         'track': bars[i].backgroundColor?.value
       });
     }
-    File('../inspection/audit308/native-budget-meters.json')
+    File('$inspectionDir/audit308/native-budget-meters.json')
         .writeAsStringSync(jsonEncode(metrics));
     await t.runAsync(() async {
       final b = t.renderObject<RenderRepaintBoundary>(
               find.byKey(const Key('frame308'))),
           img = await b.toImage(pixelRatio: 1),
           data = await img.toByteData(format: ui.ImageByteFormat.png);
-      File('../inspection/audit308/native-budget.png')
+      File('$inspectionDir/audit308/native-budget.png')
           .writeAsBytesSync(data!.buffer.asUint8List());
       img.dispose();
     });
@@ -237,7 +238,7 @@ void main() {
   testWidgets(
       'Every main and secondary route renders with resolved text styles and keeps the wallet intact',
       (t) async {
-    Directory('../inspection/audit308').createSync(recursive: true);
+    Directory('$inspectionDir/audit308').createSync(recursive: true);
     await t.binding.setSurfaceSize(const Size(393, 852));
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(393, 852);
@@ -250,9 +251,9 @@ void main() {
       await t.runAsync(() => loader.load());
     }
     for (final entry in {
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf',
+      'Noto Color Emoji': emojiFontPath,
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'
+          materialIconsPath
     }.entries) {
       final loader = FontLoader(entry.key)
         ..addFont(Future.value(
@@ -314,7 +315,7 @@ void main() {
                 find.byKey(const Key('route-frame'))),
             img = await render.toImage(pixelRatio: 1),
             data = await img.toByteData(format: ui.ImageByteFormat.png);
-        File('../inspection/audit308/native-$route.png')
+        File('$inspectionDir/audit308/native-$route.png')
             .writeAsBytesSync(data!.buffer.asUint8List());
         img.dispose();
       });
@@ -379,7 +380,7 @@ void main() {
       'sec': 'الأمان والخصوصية',
       'data': 'النسخ الاحتياطي',
       'cat': 'التصنيفات',
-      'debt': 'الديون والحقوق',
+      'debt': 'الحقوق والالتزامات',
       'pe': 'المصروف المقدم والمستحق',
       'rcn': 'تسويات الأرصدة',
       'rec': 'الحركات المتكررة',
@@ -397,7 +398,7 @@ void main() {
       await t.pumpAndSettle();
     }
     expect(jsonEncode(h.w.s), before);
-    File('../inspection/audit308/native-route-styles.json')
+    File('$inspectionDir/audit308/native-route-styles.json')
         .writeAsStringSync(jsonEncode(all));
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();

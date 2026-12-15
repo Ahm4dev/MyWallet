@@ -302,6 +302,7 @@ class _TransactionFiltersState extends State<TransactionFilters> {
                                   replaceNumber = true;
                                 }),
                             english: widget.english,
+                            value: controllers[activeNumber]?.text,
                             onDone: finishNumber,
                             onKey: (key) {
                               final c = controllers[activeNumber]!;

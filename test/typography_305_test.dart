@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -14,7 +15,7 @@ void main() {
   testWidgets(
       'Goals, portfolio, forms, filters and riyal typography preserve records',
       (tester) async {
-    Directory('../inspection/typography305').createSync(recursive: true);
+    Directory('$inspectionDir/typography305').createSync(recursive: true);
     await tester.binding.setSurfaceSize(const Size(393, 852));
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -27,9 +28,9 @@ void main() {
       await tester.runAsync(l.load);
     }
     for (final entry in {
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf',
+      'Noto Color Emoji': emojiFontPath,
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'
+          materialIconsPath
     }.entries) {
       final l = FontLoader(entry.key)
         ..addFont(Future.value(
@@ -50,7 +51,7 @@ void main() {
                 find.byKey(const Key('frame'))),
             im = await b.toImage(pixelRatio: 1),
             bytes = await im.toByteData(format: ui.ImageByteFormat.png);
-        File('../inspection/typography305/native-$name.png')
+        File('$inspectionDir/typography305/native-$name.png')
             .writeAsBytesSync(bytes!.buffer.asUint8List());
         im.dispose();
       });
@@ -65,7 +66,7 @@ void main() {
           'letterSpacing': style?.letterSpacing
         });
       }
-      File('../inspection/typography305/native-$name.json')
+      File('$inspectionDir/typography305/native-$name.json')
           .writeAsStringSync(jsonEncode(styles));
     }
 

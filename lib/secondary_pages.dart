@@ -144,7 +144,7 @@ extension ReferenceSecondaryPages on _HomeState {
                         style: const TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w700)),
                     hint(
-                        'v3.0.14 · ${symbol(w.base)} · ${en ? 'English' : 'العربية'}')
+                        'v$appVersion · ${symbol(w.base)} · ${en ? 'English' : 'العربية'}')
                   ]))
             ])),
         ReferenceCard(
@@ -342,7 +342,106 @@ extension ReferenceSecondaryPages on _HomeState {
     ];
   }
 
+  Future<void> chooseBackupFolder() async {
+    try {
+      widget.app.allowExternalFlow();
+      final picked = await pickBackupFolder();
+      if (picked == null) return;
+      await change(
+          () => w.s['abk'] = {
+                'every': 7,
+                'keep': 5,
+                ...autoBackupSettings(w),
+                'uri': picked['uri'],
+                'label': picked['name'],
+                'last': 0
+              }..remove('err'),
+          undo: false);
+      await maybeAutoBackup(now: true);
+    } catch (e) {
+      message('${tr('تعذّر اختيار المجلد', 'Could not choose the folder')}: $e',
+          error: true);
+    }
+  }
+
+  String backupTime(dynamic ms) {
+    if (n(ms) <= 0) return tr('لم تتم بعد', 'Not yet');
+    final d = DateTime.fromMillisecondsSinceEpoch(n(ms).toInt());
+    return '${dateKey(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  }
+
   List<Widget> referenceBackups() => [
+        Builder(builder: (_) {
+          final a = autoBackupSettings(w), on = autoBackupEnabled(w);
+          return ReferenceSection(
+              key: const ValueKey('auto-backup'),
+              title: tr('🔁 النسخ الاحتياطي التلقائي', '🔁 Automatic backup'),
+              description: tr(
+                  'نسخة كاملة بصيغة JSON تُحفظ تلقائيًا في مجلد تختاره (مثل مجلد مزامن مع Google Drive). الملف غير مشفر، فاختر مجلدًا آمنًا. يتم النسخ عند فتح التطبيق إذا حان موعده.',
+                  'A full JSON backup saved automatically to a folder you choose (for example one synced with Google Drive). The file is not encrypted, so pick a safe folder. It runs when the app is open and a backup is due.'),
+              children: [
+                ReferenceSettingRow(tr('المجلد', 'Folder'),
+                    control: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (on)
+                        ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: DisplayText('📁 ${a['label'] ?? ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 12, color: sc.textSecondary))),
+                      const SizedBox(width: 6),
+                      sb(on ? tr('تغيير', 'Change') : tr('اختيار مجلد', 'Choose folder'),
+                          chooseBackupFolder,
+                          primary: !on, small: true)
+                    ])),
+                if (on) ...[
+                  ReferenceSettingRow(tr('التكرار', 'Frequency'),
+                      control: drop<int>(
+                          n(a['every']) > 0 ? n(a['every']).toInt() : 7,
+                          {
+                            1: tr('يوميًا', 'Daily'),
+                            7: tr('أسبوعيًا', 'Weekly'),
+                            30: tr('شهريًا', 'Monthly')
+                          },
+                          (v) => change(
+                              () => w.s['abk'] = {...autoBackupSettings(w), 'every': v},
+                              undo: false))),
+                  ReferenceSettingRow(tr('الاحتفاظ بآخر', 'Keep the last'),
+                      control: drop<int>(
+                          n(a['keep']) > 0 ? n(a['keep']).toInt() : 5,
+                          {
+                            3: tr('٣ نسخ', '3 copies'),
+                            5: tr('٥ نسخ', '5 copies'),
+                            10: tr('١٠ نسخ', '10 copies'),
+                            30: tr('٣٠ نسخة', '30 copies')
+                          },
+                          (v) => change(
+                              () => w.s['abk'] = {...autoBackupSettings(w), 'keep': v},
+                              undo: false))),
+                  kv(tr('آخر نسخة تلقائية', 'Last automatic backup'),
+                      backupTime(a['last'])),
+                  if ('${a['err'] ?? ''}'.isNotEmpty)
+                    hint('⚠ ${a['err']}', color: sc.expense),
+                  Row(children: [
+                    Expanded(
+                        child: sb(tr('نسخ الآن', 'Back up now'),
+                            () => maybeAutoBackup(now: true),
+                            primary: true)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: sb(tr('إيقاف', 'Turn off'), () async {
+                      if (await confirm(
+                          tr('إيقاف النسخ التلقائي؟', 'Turn off automatic backup?'),
+                          tr('لن تُحذف النسخ الموجودة في المجلد.',
+                              'Existing backups in the folder are kept.'))) {
+                        await change(() => w.s.remove('abk'), undo: false);
+                      }
+                    }))
+                  ])
+                ]
+              ]);
+        }),
         for (final kind in ['Excel', 'JSON'])
           ReferenceSection(
               title: kind == 'Excel' ? '📊 Excel' : '🗂️ JSON',
@@ -445,11 +544,11 @@ extension ReferenceSecondaryPages on _HomeState {
               tr('منع لقطات الشاشة', 'Prevent screenshots'),
               tr('يحجب محتوى التطبيق في لقطات الشاشة وفي قائمة التطبيقات الأخيرة',
                   'Hide app content in screenshots and recent apps'),
-              w.s['secureScreen'] == true, (v) async {
+              widget.app.screenPrivacy, (v) async {
             try {
               await widget.app.setScreenPrivacy(v);
             } catch (e) {
-              message('$e');
+              message('$e', error: true);
             }
           }, border: false)
         ])
@@ -631,7 +730,7 @@ extension ReferenceSecondaryPages on _HomeState {
                                   '💳 Cash and banks'),
                               'acc': tr('🏦 الحسابات', '🏦 Accounts'),
                               'debt': tr(
-                                  '🤝 الديون والحقوق', '🤝 Debts and rights'),
+                                  '🤝 الحقوق والالتزامات', '🤝 Receivables & payables'),
                               'month': tr('📊 ملخص الشهر', '📊 Month summary'),
                               'mkt': tr(
                                   '💱 الذهب والعملات', '💱 Gold and currencies')
@@ -665,17 +764,31 @@ extension ReferenceSecondaryPages on _HomeState {
   }
 
   Future<void> selectReferenceCurrency({int? slot, bool add = false}) async {
-    final result = await form(
-        tr(add ? 'إضافة عملة' : 'اختر العملة الرئيسية',
-            add ? 'Add currency' : 'Choose currency'),
-        [
-          field('cur', 'العملة', 'Currency',
-              value: slot == null ? w.base : marketCurrencies()[slot],
-              options: currencyOptions(all: true))
-        ]);
-    if (result == null) return;
+    final market = slot == null ? null : marketCurrencies();
+    final code = await showCurrencyPicker(context,
+        title: add
+            ? tr('إضافة عملة', 'Add currency')
+            : slot != null
+                ? tr('اختر العملة', 'Choose currency')
+                : tr('العملة الرئيسية', 'Base currency'),
+        subtitle: add || slot != null
+            ? null
+            : tr('تُعرض بها كل الإجماليات والأسعار.',
+                'All totals and prices use this currency.'),
+        selected: add ? null : (market == null ? w.base : market[slot!]),
+        english: en,
+        disabled: add
+            ? {...List<String>.from(w.s['on'] ?? []), w.base}
+            : market == null
+                ? const {}
+                : {
+                    w.base,
+                    for (var i = 0; i < market.length; i++)
+                      if (i != slot) market[i]
+                  });
+    if (code == null) return;
+    if (!add && code == (market == null ? w.base : market[slot!])) return;
     await change(() {
-      final code = result['cur'];
       if (add) {
         w.s['on'] = {...?w.s['on'], code}.toList();
       } else if (slot != null) {
@@ -911,7 +1024,10 @@ extension ReferenceSecondaryPages on _HomeState {
                               w.upsert('rec', r);
                             }))),
               if (w.list('rec').isEmpty)
-                empty('لا توجد حركات متكررة', 'No recurring transactions')
+                empty('لا توجد حركات متكررة', 'No recurring transactions',
+                    action: '+ إضافة حركة متكررة',
+                    actionEn: '+ Add recurring transaction',
+                    onAction: () => recurringForm())
             ])
       ];
   List<Widget> referenceDebts() {
@@ -946,7 +1062,7 @@ extension ReferenceSecondaryPages on _HomeState {
         [tr('الصافي', 'Net'), missing ? '—' : money(receivable - payable)]
       ]),
       ReferenceSection(
-          title: tr('🤝 الحقوق والديون', '🤝 Debts and rights'),
+          title: tr('🤝 الحقوق والالتزامات', '🤝 Receivables & payables'),
           action: sb(tr('+ إضافة', '+ Add'), () => debtForm(), primary: true),
           children: [
             for (final d in open)
@@ -956,10 +1072,16 @@ extension ReferenceSecondaryPages on _HomeState {
                       background:
                           d['dir'] == 'out' ? sc.incomeSoft : sc.expenseSoft),
                   title: '${d['who']}',
-                  onTap: () => debtActions(d),
+                  onTap: () => openDebtPage(d),
                   details: [
                     hint(
-                        '${tr(d['dir'] == 'out' ? 'مبلغ مستحق لك' : 'مبلغ مستحق عليك', d['dir'] == 'out' ? 'Receivable' : 'Payable')} ${fmt(n(d['amt']), d['cur'])}${'${d['due'] ?? ''}'.isEmpty ? '' : ' · ${tr('الاستحقاق', 'Due')}: ${d['due']}'}'),
+                        '${tr(d['dir'] == 'out' ? 'مبلغ مستحق لك' : 'مبلغ مستحق عليك', d['dir'] == 'out' ? 'Receivable' : 'Payable')} ${fmt(n(d['amt']), d['cur'])}${w.debtPlan(d) != null || '${d['due'] ?? ''}'.isEmpty ? '' : ' · ${tr('الاستحقاق', 'Due')}: ${d['due']}'}'),
+                    if (w.nextDebtInstallment(d) case final next?)
+                      hint(
+                          '📅 ${tr('القسط', 'Installment')} ${n(next['i']).toInt() + 1}/${w.debtPlan(d)!['n']} · ${next['date']} · ${fmt(n(next['left']), d['cur'])}',
+                          color: '${next['date']}'.compareTo(today) < 0
+                              ? sc.expense
+                              : null),
                     slimBar(n(d['amt']) > 0 ? n(d['paid']) / n(d['amt']) : 0),
                     hint(
                         '${tr('المتبقي', 'Remaining')}: ${fmt(w.debtLeftAt(d, today), d['cur'])}')
@@ -974,7 +1096,11 @@ extension ReferenceSecondaryPages on _HomeState {
                     const SizedBox(height: 4),
                     sb(tr('تعديل', 'Edit'), () => debtForm(d), small: true)
                   ])),
-            if (open.isEmpty) empty('لا ديون مسجّلة', 'No debts recorded'),
+            if (open.isEmpty)
+              empty('لا حقوق أو التزامات مسجّلة', 'No receivables or payables',
+                  action: '+ إضافة حق أو التزام',
+                  actionEn: '+ Add receivable or payable',
+                  onAction: () => debtForm()),
             if (list.any((d) => d['arch'] == 1))
               ExpansionTile(
                   title: DisplayText(tr('مؤرشفة', 'Archived'),
@@ -1056,21 +1182,11 @@ extension ReferenceSecondaryPages on _HomeState {
               for (final a in accounts
                   .where((a) => a['type'] == kind && a['arch'] != 1)) ...[
                 ReferenceDetailRow(
-                    icon: symbolTile(kind == 'pre' ? '🗓️' : '🧾',
+                    icon: symbolTile(catIcon('${a['pcat']}', 'out'),
                         background:
                             kind == 'pre' ? sc.incomeSoft : sc.expenseSoft),
                     title: '${a['name']}',
-                    onTap: () => openDynamic(
-                        '${a['name']}',
-                        () => [
-                              ReferenceSection(children: [
-                                kv(tr('الرصيد', 'Balance'),
-                                    fmt(w.balance(a), a['cur'])),
-                                sb(tr('تعديل الحساب', 'Edit account'),
-                                    () => accountForm(a))
-                              ]),
-                              ...referencePlans(a)
-                            ]),
+                    onTap: () => openAccount(a),
                     details: [
                       hint(
                           '${catIcon('${a['pcat']}', 'out')} ${a['pcat'] ?? '—'} · ${symbol(a['cur'])}'),
@@ -1097,7 +1213,52 @@ extension ReferenceSecondaryPages on _HomeState {
                           small: true)
                     ])),
                 if (kind == 'pre') ...referencePlans(a)
-              ]
+              ],
+              if (accounts.any((a) => a['type'] == kind && a['arch'] == 1))
+                ExpansionTile(
+                    key: ValueKey('prepaid-archive-$kind'),
+                    tilePadding: EdgeInsets.zero,
+                    title: DisplayText(
+                        '${tr('مؤرشفة', 'Archived')} (${accounts.where((a) => a['type'] == kind && a['arch'] == 1).length})',
+                        style: const TextStyle(fontSize: 14)),
+                    children: [
+                      for (final a in accounts
+                          .where((a) => a['type'] == kind && a['arch'] == 1))
+                        ReferenceDetailRow(
+                            icon: symbolTile(catIcon('${a['pcat']}', 'out'),
+                                background: sc.panel),
+                            title: '${a['name']}',
+                            details: [
+                              hint(
+                                  '${catIcon('${a['pcat']}', 'out')} ${a['pcat'] ?? '—'} · ${tr('الرصيد', 'Balance')}: ${fmt(w.balance(a).abs(), a['cur'])}')
+                            ],
+                            trailing: Column(children: [
+                              sb(
+                                  tr('استعادة', 'Restore'),
+                                  () => change(() =>
+                                      w.putAccount({...a, 'arch': 0})),
+                                  primary: true,
+                                  small: true),
+                              const SizedBox(height: 4),
+                              sb(tr('حذف', 'Delete'), () async {
+                                final linked = w.transactions
+                                    .where((t) =>
+                                        t['acc'] == a['id'] ||
+                                        t['to'] == a['id'])
+                                    .length;
+                                await deleteEntry(
+                                    tr('حذف نهائي؟', 'Delete permanently?'),
+                                    linked == 0
+                                        ? tr('سيُحذف هذا الحساب.',
+                                            'This account will be deleted.')
+                                        : tr(
+                                            'سيُحذف الحساب مع $linked حركة مرتبطة به (الدفعات والاستهلاك والتسويات)، ويُعاد احتساب أرصدة الحسابات التي دفعت منها. يمكن التراجع مباشرة بعد الحذف.',
+                                            'The account and its $linked linked transactions (payments, consumption, settlements) will be deleted, and the paying accounts recalculated. You can undo right after.'),
+                                    () => w.deleteAccountWithHistory(
+                                        '${a['id']}'));
+                              }, small: true)
+                            ]))
+                    ])
             ]),
       ReferenceCard(
           child: ExpansionTile(
@@ -1156,6 +1317,324 @@ extension ReferenceSecondaryPages on _HomeState {
         sb(tr('تعديل الحركات والأقساط', 'Edit transactions and installments'),
             () => amortForm(a))
       ];
+  /// One way to open any account from anywhere: cash and bank accounts open
+  /// their statement, prepaid/accrued accounts open their own page with every
+  /// transaction.
+  Future<void> openAccount(Data a) async {
+    if (a['type'] == 'pre' || a['type'] == 'acr') {
+      await openDynamic(
+          '${a['name']}',
+          () => [
+                ReferenceSection(children: [
+                  kv(tr('الرصيد', 'Balance'), fmt(w.balance(a), a['cur'])),
+                  sb(tr('تعديل الحساب', 'Edit account'), () => accountForm(a))
+                ]),
+                if (a['type'] == 'pre') ...referencePlans(a),
+                ...referenceAccountMovements(a)
+              ]);
+      return;
+    }
+    if (a['type'] == 'gold') {
+      await goldAnalysis();
+      return;
+    }
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    refreshView(() {
+      detail = '${a['id']}';
+      tab = 2;
+      statementAll = false;
+      month = monthNow;
+    });
+  }
+
+  /// Every transaction on a prepaid/accrued account, newest first, with the
+  /// balance after each one. Tapping a row opens it for editing.
+  List<Widget> referenceAccountMovements(Data account) {
+    final a = w.account(account['id']) ?? account;
+    final statement = w.statement(a, '', '', all: true),
+        entries = rows(statement['per']).reversed.toList(),
+        sign = a['type'] == 'acr' ? -1.0 : 1.0,
+        pre = a['type'] == 'pre';
+    String describe(Data e) {
+      final t = e['t'] as Map;
+      if (t['amortId'] != null) {
+        return '${tr('قسط استهلاك', 'Scheduled recognition')} ${n(t['amortIndex']).toInt() + 1} · ${catName('${t['cat']}')}';
+      }
+      if (t['type'] == 'tr') return '${e['ds']}';
+      return catName('${t['cat']}');
+    }
+
+    return [
+      statRow([
+        [
+          tr(pre ? 'إجمالي التمويل' : 'إجمالي التسويات',
+              pre ? 'Total funded' : 'Total settled'),
+          fmt(n(statement[pre ? 'tin' : 'tout']), a['cur']),
+          sc.income
+        ],
+        [
+          tr(pre ? 'إجمالي المستهلك' : 'إجمالي المُثبَّت',
+              pre ? 'Total recognized' : 'Total accrued'),
+          fmt(n(statement[pre ? 'tout' : 'tin']), a['cur']),
+          sc.expense
+        ]
+      ]),
+      ReferenceSection(
+          key: ValueKey('account-movements-${a['id']}'),
+          title: '${tr('🧾 كل الحركات', '🧾 All transactions')} (${entries.length})',
+          children: [
+            for (final e in entries)
+              ReferenceDetailRow(
+                  icon: symbolTile(
+                      (e['t'] as Map)['type'] == 'tr'
+                          ? '⇄'
+                          : catIcon('${(e['t'] as Map)['cat']}', 'out'),
+                      background: n(e['d']) * sign > 0
+                          ? sc.incomeSoft
+                          : sc.expenseSoft),
+                  title: describe(e),
+                  onTap: () => transactionForm(
+                      existing: Map<String, dynamic>.from(e['t'])),
+                  details: [
+                    hint(
+                        '${(e['t'] as Map)['date']}${'${(e['t'] as Map)['note'] ?? ''}'.isEmpty ? '' : ' · ${(e['t'] as Map)['note']}'}${'${(e['t'] as Map)['date']}'.compareTo(today) > 0 ? ' · ${tr('قادمة', 'Upcoming')}' : ''}')
+                  ],
+                  trailing: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ReferenceMoneyText(fmt(n(e['d']) * sign, a['cur']),
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: n(e['d']) * sign > 0
+                                    ? sc.income
+                                    : sc.expense)),
+                        ReferenceMoneyText(
+                            '${tr(pre ? 'الرصيد' : 'المستحق', 'Balance')} ${fmt(n(e['run']) * sign, a['cur'])}',
+                            style: TextStyle(fontSize: 11, color: sc.muted))
+                      ])),
+            if (entries.isEmpty)
+              empty('لا حركات بعد', 'No transactions yet',
+                  action: pre ? '+ دفعة' : '+ استحقاق',
+                  actionEn: pre ? '+ Fund' : '+ Accrue',
+                  onAction: () =>
+                      pre ? prepaidFunding(a) : expenseRecognition(a))
+          ])
+    ];
+  }
+
+  Future<void> openDebtPage(Data debt) => openDynamic(
+      '${debt['who']}', () => referenceDebtDetail('${debt['id']}'));
+
+  /// A debt's page: summary, actions and every transaction and repayment,
+  /// newest first, with what remained after each one.
+  List<Widget> referenceDebtDetail(String did) {
+    final d = w.list('debts').where((x) => x['id'] == did).firstOrNull;
+    if (d == null) return [empty('لا يوجد هذا الدين', 'Debt not found')];
+    final receivable = d['dir'] == 'out', cur = '${d['cur']}';
+    final items = <Data>[];
+    var index = 0;
+    for (final t in w.transactions.where((t) => t['debtId'] == did)) {
+      final initial = w.debtInitial(t, d);
+      items.add({
+        'date': '${t['date']}',
+        'tm': '${t['tm'] ?? ''}',
+        'ix': index++,
+        'kind': initial ? 'initial' : 'payment',
+        'v': w.debtValue(t, d),
+        'tx': t
+      });
+    }
+    for (final p in rows(d['payments'])) {
+      items.add({
+        'date': '${p['date']}',
+        'tm': '',
+        'ix': index++,
+        'kind': 'external',
+        'v': n(p['amt']),
+        'p': p
+      });
+    }
+    items.sort((a, b) {
+      final c = '${a['date']}'.compareTo('${b['date']}');
+      if (c != 0) return c;
+      if (a['kind'] == 'initial' && b['kind'] != 'initial') return -1;
+      if (b['kind'] == 'initial' && a['kind'] != 'initial') return 1;
+      final t = '${a['tm']}'.compareTo('${b['tm']}');
+      return t != 0 ? t : n(a['ix']).compareTo(n(b['ix']));
+    });
+    final unlinked = w.debtUnlinked(d);
+    var left = n(d['amt']) - (unlinked > 0 ? unlinked : 0);
+    for (final e in items) {
+      if (e['kind'] != 'initial' && e['v'] != null) left -= n(e['v']);
+      e['left'] = left;
+    }
+    final paidColor = receivable ? sc.income : sc.expense;
+    Widget row(Data e) {
+      final kind = e['kind'], t = e['tx'] as Map?, p = e['p'] as Map?;
+      final title = kind == 'initial'
+          ? tr(receivable ? 'أصل الدين (سلّفته)' : 'أصل الدين (استلفته)',
+              receivable ? 'Principal (lent)' : 'Principal (borrowed)')
+          : kind == 'external'
+              ? tr(receivable ? 'استلام خارج المحفظة' : 'سداد خارج المحفظة',
+                  receivable ? 'Received outside the wallet' : 'Paid outside the wallet')
+              : tr(receivable ? 'استلام دفعة' : 'سداد دفعة',
+                  receivable ? 'Repayment received' : 'Repayment paid');
+      final note = '${(t ?? p)?['note'] ?? ''}';
+      return ReferenceDetailRow(
+          icon: symbolTile(kind == 'initial' ? (receivable ? '↗' : '↙') : '✓',
+              color: kind == 'initial' ? sc.textSecondary : paidColor,
+              background: kind == 'initial' ? sc.panel : (receivable ? sc.incomeSoft : sc.expenseSoft)),
+          title: title,
+          onTap: t != null
+              ? () => transactionForm(existing: Map<String, dynamic>.from(t))
+              : () => externalPaymentForm(d, Map<String, dynamic>.from(p!)),
+          details: [
+            hint([
+              '${e['date']}',
+              if (t != null) aName(t['acc']),
+              if (t != null && t['cur'] != cur) fmt(n(t['amt']), '${t['cur']}'),
+              if (note.isNotEmpty) note,
+              if ('${e['date']}'.compareTo(today) > 0) tr('قادمة', 'Upcoming')
+            ].join(' · '))
+          ],
+          trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ReferenceMoneyText(
+                    e['v'] == null ? '—' : fmt(n(e['v']), cur),
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: kind == 'initial' ? sc.text : paidColor)),
+                ReferenceMoneyText(
+                    '${tr('المتبقي', 'Remaining')} ${fmt(max(0, n(e['left'])).toDouble(), cur)}',
+                    style: TextStyle(fontSize: 11, color: sc.muted))
+              ]));
+    }
+
+    return [
+      statRow([
+        [tr('أصل الدين', 'Principal'), fmt(n(d['amt']), cur)],
+        [
+          tr(receivable ? 'المُستلَم' : 'المسدد', receivable ? 'Received' : 'Paid'),
+          fmt(n(d['paid']), cur),
+          paidColor
+        ],
+        [tr('المتبقي', 'Remaining'), fmt(w.debtLeftAt(d, today), cur)]
+      ]),
+      ReferenceSection(children: [
+        if ('${d['due'] ?? ''}'.isNotEmpty)
+          kv(tr('تاريخ الاستحقاق', 'Due date'), '${d['due']}'),
+        if ('${d['note'] ?? ''}'.isNotEmpty) kv(tr('ملاحظة', 'Note'), '${d['note']}'),
+        Row(children: [
+          Expanded(
+              child: sb(tr(receivable ? 'استلام' : 'سداد', receivable ? 'Receive' : 'Pay'),
+                  () => debtActions(d, initialChoice: 'pay'),
+                  primary: true)),
+          const SizedBox(width: 8),
+          Expanded(child: sb(tr('تعديل', 'Edit'), () => debtForm(d))),
+          const SizedBox(width: 8),
+          Expanded(
+              child: sb(tr('حذف', 'Delete'), () async {
+            await debtActions(d, initialChoice: 'delete');
+            if (mounted && w.list('debts').every((x) => x['id'] != did)) {
+              Navigator.of(context).maybePop();
+            }
+          }))
+        ])
+      ]),
+      if (w.debtPlan(d) != null) referenceDebtSchedule(d),
+      ReferenceSection(
+          key: ValueKey('debt-movements-$did'),
+          title: '${tr('🧾 كل الحركات', '🧾 All transactions')} (${items.length + (unlinked > 0 ? 1 : 0)})',
+          children: [
+            for (final e in items.reversed) row(e),
+            if (unlinked > 0)
+              ReferenceDetailRow(
+                  icon: symbolTile('✓', color: paidColor, background: sc.panel),
+                  title: tr('مسدد سابق غير مسجل بالتفصيل',
+                      'Earlier repayments (not itemized)'),
+                  trailing: ReferenceMoneyText(fmt(unlinked, cur),
+                      style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w800, color: paidColor))),
+            if (items.isEmpty && unlinked <= 0)
+              empty('لا حركات بعد', 'No transactions yet')
+          ])
+    ];
+  }
+
+  /// The installment table of a debt: date, amount and what is left of each.
+  Widget referenceDebtSchedule(Data d) {
+    final plan = w.debtPlan(d)!, schedule = w.debtSchedule(d),
+        receivable = d['dir'] == 'out', cur = '${d['cur']}';
+    final next = schedule.where((e) => n(e['left']) > 0.5).firstOrNull;
+    final every = {
+      'w': tr('أسبوعيًا', 'weekly'),
+      'm': tr('شهريًا', 'monthly'),
+      'q': tr('كل 3 أشهر', 'every 3 months')
+    }[plan['every']];
+    return ReferenceSection(
+        key: ValueKey('debt-schedule-${d['id']}'),
+        title:
+            '${tr('📅 جدول الأقساط', '📅 Installments')} (${schedule.where((e) => n(e['left']) <= 0.5).length}/${schedule.length})',
+        description:
+            '${plan['n']} ${tr('أقساط', 'installments')} $every · ${tr('تذكير قبل كل قسط بيوم', 'A reminder one day before each')}',
+        children: [
+          for (final e in schedule)
+            ReferenceDetailRow(
+                icon: symbolTile(
+                    n(e['left']) <= 0.5
+                        ? '✓'
+                        : '${e['date']}'.compareTo(today) < 0
+                            ? '!'
+                            : '${n(e['i']).toInt() + 1}',
+                    color: n(e['left']) <= 0.5
+                        ? (receivable ? sc.income : sc.expense)
+                        : '${e['date']}'.compareTo(today) < 0
+                            ? sc.expense
+                            : sc.textSecondary,
+                    background: identical(e, next) ? sc.primarySoft : sc.panel),
+                title:
+                    '${tr('القسط', 'Installment')} ${n(e['i']).toInt() + 1}',
+                onTap: n(e['left']) <= 0.5
+                    ? null
+                    : () => debtActions(d,
+                        initialChoice: 'pay', payAmount: n(e['left'])),
+                details: [
+                  hint([
+                    '${e['date']}',
+                    if (n(e['left']) <= 0.5)
+                      tr(receivable ? 'مُحصَّل' : 'مسدد', receivable ? 'Collected' : 'Paid')
+                    else if (n(e['paid']) > 0)
+                      '${tr('مدفوع', 'Paid')} ${fmt(n(e['paid']), cur)}'
+                    else if ('${e['date']}'.compareTo(today) < 0)
+                      tr('متأخر', 'Overdue')
+                  ].join(' · '),
+                      color: n(e['left']) > 0.5 &&
+                              '${e['date']}'.compareTo(today) < 0
+                          ? sc.expense
+                          : null)
+                ],
+                trailing: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReferenceMoneyText(fmt(n(e['amt']), cur),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: n(e['left']) <= 0.5 ? sc.muted : sc.text)),
+                      if (n(e['left']) > 0.5 && n(e['paid']) > 0)
+                        ReferenceMoneyText(
+                            '${tr('المتبقي', 'Left')} ${fmt(n(e['left']), cur)}',
+                            style: TextStyle(fontSize: 11, color: sc.muted))
+                    ]))
+        ]);
+  }
+
   List<Widget> referenceReconciliations() {
     final records = w.list('rcn').toList()
       ..sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
@@ -1186,6 +1665,7 @@ extension ReferenceSecondaryPages on _HomeState {
               ReferenceDetailRow(
                   icon: ReferenceAccountIcon(a),
                   title: '${a['name']}',
+                  onTap: () => openAccount(a),
                   details: [
                     hint(
                         '${tr('الرصيد الدفتري', 'Book balance')}: ${fmt(w.balance(a), a['cur'])}'),
@@ -1412,7 +1892,10 @@ extension ReferenceSecondaryPages on _HomeState {
               await change(() => w.s['tasks'] = open);
           })
       ] else
-        empty('لا توجد مهام بعد', 'No tasks yet')
+        empty('لا توجد مهام بعد', 'No tasks yet',
+            action: '+ إضافة مهمة',
+            actionEn: '+ Add task',
+            onAction: () => taskForm())
     ];
   }
 
@@ -1479,7 +1962,11 @@ extension ReferenceSecondaryPages on _HomeState {
                               : '',
                           style: TextStyle(fontSize: 11, color: sc.muted))
                     ]))),
-      if (list.isEmpty) empty('لا توجد ملاحظات بعد', 'No notes yet')
+      if (list.isEmpty)
+        empty('لا توجد ملاحظات بعد', 'No notes yet',
+            action: '+ إضافة ملاحظة',
+            actionEn: '+ Add note',
+            onAction: () => noteForm())
     ];
   }
 

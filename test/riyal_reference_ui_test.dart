@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -50,12 +51,12 @@ void main() {
       ..addFont(rootBundle.load('assets/Cairo-800.ttf'));
     final emoji = FontLoader('Noto Color Emoji')
       ..addFont(Future.value(ByteData.sublistView(
-          File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf')
+          File(emojiFontPath)
               .readAsBytesSync())));
     await tester.runAsync(() => emoji.load());
     final material = FontLoader('MaterialIcons')
       ..addFont(Future.value(ByteData.sublistView(File(
-              '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf')
+              materialIconsPath)
           .readAsBytesSync())));
     await tester.runAsync(() => material.load());
     await tester.runAsync(() => font.load());
@@ -76,7 +77,7 @@ void main() {
             find.byKey(const Key('reference-frame')));
         final image = await boundary.toImage(pixelRatio: 1),
             bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        File('../inspection/parity/native-sar-${[
+        File('$inspectionDir/parity/native-sar-${[
           'home',
           'tx',
           'acc',

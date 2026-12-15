@@ -1732,7 +1732,7 @@ class VoiceEngine {
           .toList();
       return {
         'text': list.isEmpty
-            ? t('لا توجد ديون مسجّلة', 'No debts recorded')
+            ? t('لا توجد حقوق أو التزامات مسجّلة', 'No receivables or payables recorded')
             : list
                 .map((d) =>
                     '${d['who']} · ${d['dir'] == 'out' ? t('مستحق لك', 'Receivable') : t('مستحق عليك', 'Payable')}: ${cash(w.debtLeftAt(d, today), d['cur'])}')

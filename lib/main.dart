@@ -2,8 +2,11 @@ import 'zero_display.dart';
 import 'pin_screen.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 import 'dart:math';
+import 'package:share_plus/share_plus.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -42,511 +45,17 @@ import 'app_notice.dart';
 import 'entry_scroll.dart';
 import 'scrolling_page.dart';
 import 'reconciliation_preview.dart';
+import 'currency_picker.dart';
+import 'auto_backup.dart';
+import 'wallet_transition.dart';
+import 'debt_plan.dart';
 
+part 'app_shell.dart';
 part 'secondary_pages.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const WalletApp());
-}
-
-class WalletApp extends StatefulWidget {
-  final Storage? storageOverride;
-  final bool testMode;
-  const WalletApp({super.key, this.storageOverride, this.testMode = false});
-  @override
-  State<WalletApp> createState() => WalletAppState();
-}
-
-class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
-  void lockNow() {
-    nav.currentState?.popUntil((route) => route.isFirst);
-    setState(() => locked = true);
-  }
-
-  Wallet wallet = Wallet();
-  Storage? storage;
-  Data security = {};
-  bool loading = true, locked = false, saving = false;
-  String? fatal;
-  Timer? timer;
-  DateTime? backgroundAt;
-  bool externalFlow = false;
-  bool authenticating = false;
-  void allowExternalFlow() => externalFlow = true;
-  final nav = GlobalKey<NavigatorState>();
-  final notices = AppNoticeController();
-  final revision = ValueNotifier<int>(0);
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    init();
-  }
-
-  Future<void> init() async {
-    try {
-      storage = widget.storageOverride ?? await Storage.open();
-      wallet = await storage!.load();
-      if (wallet.s['setup'] != 1 &&
-          (wallet.accounts.isNotEmpty ||
-              wallet.transactions.isNotEmpty ||
-              wallet.list('bud').isNotEmpty ||
-              wallet.list('goals').isNotEmpty ||
-              wallet.base != 'USD')) {
-        wallet.s['setup'] = 1;
-        await storage!.save(wallet);
-      }
-      security = await storage!.security();
-      if (!widget.testMode && wallet.s['secureScreen'] == true) {
-        await const MethodChannel('mywallet/platform')
-            .invokeMethod('secure', true);
-      }
-      locked = security['hash'] != null;
-      try {
-        if (!widget.testMode) await Reminders.init();
-      } catch (_) {}
-      if (!locked) await autoProcess();
-    } catch (e) {
-      fatal = '$e';
-    }
-    if (mounted) setState(() => loading = false);
-    if (!widget.testMode) {
-      timer = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (!locked && !loading && fatal == null) autoProcess();
-      });
-    }
-  }
-
-  Future<void> autoProcess() async {
-    if (saving || storage == null) return;
-    final old = wallet.copy();
-    try {
-      final changed = wallet.processRecurring(
-              validateSnapshot: wallet.validateFinancialIntegrity) +
-          wallet.processPlans();
-      if (changed > 0 || jsonEncode(old) != jsonEncode(wallet.s)) {
-        wallet.reconcileRecords();
-        wallet.validateFinancialIntegrity();
-        await storage!.save(wallet);
-      }
-    } catch (e) {
-      wallet.s = old;
-      if (mounted) {
-        notices.show('$e', isError: true);
-      }
-    }
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (authenticating) return;
-    if (state == AppLifecycleState.paused && security['hash'] != null) {
-      backgroundAt ??= walletClock();
-      if (!externalFlow && n(security['delay']) == 0) {
-        nav.currentState?.popUntil((route) => route.isFirst);
-        setState(() => locked = true);
-      }
-    }
-    if (state == AppLifecycleState.resumed) {
-      if (externalFlow) {
-        externalFlow = false;
-        backgroundAt = null;
-      } else if (backgroundAt != null && security['hash'] != null) {
-        final elapsed = walletClock().difference(backgroundAt!).inMilliseconds;
-        if (elapsed < 0 || elapsed >= n(security['delay']) * 1000) {
-          nav.currentState?.popUntil((route) => route.isFirst);
-          setState(() => locked = true);
-        }
-        backgroundAt = null;
-      }
-      if (!locked) autoProcess();
-    }
-  }
-
-  Future<void> mutate(void Function() fn) async {
-    if (saving || fatal != null) throw StateError('الحفظ غير متاح');
-    saving = true;
-    final old = wallet.copy();
-    try {
-      fn();
-      wallet.reconcileRecords();
-      wallet.validate();
-      wallet.validateFinancialIntegrity();
-      await storage!.save(wallet);
-    } catch (_) {
-      wallet.s = old;
-      rethrow;
-    } finally {
-      saving = false;
-      revision.value++;
-      if (mounted) setState(() {});
-    }
-  }
-
-  Future<void> setScreenPrivacy(bool enabled) async {
-    final previous = wallet.s['secureScreen'] == true;
-    const channel = MethodChannel('mywallet/platform');
-    if (!widget.testMode) await channel.invokeMethod('secure', enabled);
-    try {
-      await mutate(() => wallet.s['secureScreen'] = enabled);
-    } catch (_) {
-      if (!widget.testMode) await channel.invokeMethod('secure', previous);
-      rethrow;
-    }
-  }
-
-  Future<void> setSecurity(Data value) async {
-    await storage!.saveSecurity(value);
-    revision.value++;
-    setState(() => security = value);
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    notices.dispose();
-    revision.dispose();
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final en = wallet.s['lang'] == 'en';
-    final mode = wallet.s['theme'];
-    ThemeData theme(Brightness b) {
-      final colors = ReferencePalette(
-          '${wallet.s['pal'] ?? 'teal'}', b == Brightness.dark);
-      final text = TextStyle(
-          fontFamily: 'Cairo',
-          fontSize: 14,
-          height: 1.55,
-          letterSpacing: 0,
-          wordSpacing: 0,
-          fontWeight: FontWeight.w400,
-          color: colors.text);
-      return ThemeData(
-          useMaterial3: true,
-          fontFamily: 'Cairo',
-          fontFamilyFallback: const ['Noto Color Emoji'],
-          brightness: b,
-          extensions: [colors],
-          textTheme: TextTheme(
-              displayLarge:
-                  text.copyWith(fontSize: 32, fontWeight: FontWeight.w800),
-              displayMedium:
-                  text.copyWith(fontSize: 28, fontWeight: FontWeight.w800),
-              displaySmall:
-                  text.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
-              headlineLarge:
-                  text.copyWith(fontSize: 22, fontWeight: FontWeight.w800),
-              headlineMedium:
-                  text.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
-              headlineSmall:
-                  text.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
-              bodyLarge: text,
-              bodyMedium: text,
-              bodySmall: text.copyWith(fontSize: 11, color: colors.muted),
-              titleLarge:
-                  text.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
-              titleMedium:
-                  text.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
-              titleSmall:
-                  text.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
-              labelLarge:
-                  text.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
-              labelMedium:
-                  text.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
-              labelSmall:
-                  text.copyWith(fontSize: 11, fontWeight: FontWeight.w600)),
-          colorScheme: ColorScheme.fromSeed(seedColor: colors.primary, brightness: b)
-              .copyWith(
-                  primary: colors.primary,
-                  secondary: colors.primaryEnd,
-                  onPrimary: colors.onPrimary,
-                  onSecondary: colors.onPrimary,
-                  surface: colors.surface,
-                  onSurface: colors.text,
-                  onSurfaceVariant: colors.textSecondary,
-                  surfaceContainerHighest: colors.panel,
-                  outline: colors.borderStrong,
-                  outlineVariant: colors.border,
-                  error: colors.expense,
-                  onError: colors.onPrimary),
-          scaffoldBackgroundColor: colors.background,
-          dividerColor: colors.border,
-          dividerTheme:
-              DividerThemeData(color: colors.border, thickness: 1, space: 1),
-          iconTheme: IconThemeData(color: colors.textSecondary, size: 21),
-          appBarTheme: AppBarTheme(
-              centerTitle: false,
-              scrolledUnderElevation: 0,
-              backgroundColor: colors.background,
-              foregroundColor: colors.text,
-              systemOverlayStyle: walletSystemChrome(colors)),
-          cardTheme: CardTheme(
-              color: colors.surface,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: colors.border))),
-          listTileTheme: ListTileThemeData(
-              titleTextStyle:
-                  text.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
-              subtitleTextStyle:
-                  text.copyWith(fontSize: 12, color: colors.muted),
-              dense: true),
-          textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                  textStyle: text.copyWith(
-                      fontSize: 12, fontWeight: FontWeight.w700))),
-          dialogTheme: DialogTheme(
-              titleTextStyle:
-                  text.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
-              contentTextStyle: text,
-              backgroundColor: colors.surface,
-              surfaceTintColor: Colors.transparent),
-          bottomSheetTheme: BottomSheetThemeData(
-              backgroundColor: colors.surface,
-              surfaceTintColor: Colors.transparent,
-              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20)))),
-          inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: colors.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.borderStrong)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.borderStrong)), labelStyle: text.copyWith(fontSize: 12, color: colors.muted), contentPadding: const EdgeInsets.all(12)),
-          navigationBarTheme: const NavigationBarThemeData(height: 72),
-          filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(foregroundColor: colors.onPrimary, backgroundColor: colors.primary, minimumSize: const Size(100, 40), textStyle: text.copyWith(fontSize: 14, fontWeight: FontWeight.w600), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)))));
-    }
-
-    return MaterialApp(
-        builder: (context, child) {
-          final media = MediaQuery.of(context),
-              rootSize = referenceTextFactor(media.size.width) * 16;
-          return MediaQuery(
-              data: media.copyWith(
-                  textScaler: ReferencePlatformTextScaler(
-                      media.textScaler, rootSize / 16)),
-              child: AppNoticeHost(controller: notices, child: child!));
-        },
-        navigatorKey: nav,
-        title: 'MyWallet',
-        debugShowCheckedModeBanner: false,
-        theme: theme(Brightness.light),
-        darkTheme: theme(Brightness.dark),
-        themeMode: mode == 'dark'
-            ? ThemeMode.dark
-            : mode == 'light'
-                ? ThemeMode.light
-                : ThemeMode.system,
-        locale: Locale(en ? 'en' : 'ar'),
-        supportedLocales: const [Locale('ar'), Locale('en')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: loading
-            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-            : fatal != null
-                ? Scaffold(
-                    appBar: AppBar(
-                        title: const DisplayText('تعذّر قراءة البيانات')),
-                    body: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: SelectableText(
-                            '$fatal\nلم يتم استبدال الملف الأصلي.')))
-                : locked
-                    ? LockScreen(
-                        security: security,
-                        onAuthenticationActivity: (active) {
-                          authenticating = active;
-                          if (active) backgroundAt = null;
-                        },
-                        save: setSecurity,
-                        onUnlock: () async {
-                          setState(() => locked = false);
-                          await autoProcess();
-                        })
-                    : wallet.s['setup'] != 1
-                        ? SetupScreen(wallet: wallet, mutate: mutate)
-                        : WalletHome(app: this));
-  }
-}
-
-class LockScreen extends StatefulWidget {
-  final Data security;
-  final Future<void> Function() onUnlock;
-  final Future<void> Function(Data) save;
-  final VoidCallback? onCancel;
-  final String? prompt;
-  final bool allowBiometrics;
-  final ValueChanged<bool>? onAuthenticationActivity;
-  const LockScreen(
-      {super.key,
-      required this.security,
-      required this.onUnlock,
-      required this.save,
-      this.onCancel,
-      this.prompt,
-      this.allowBiometrics = true,
-      this.onAuthenticationActivity});
-  @override
-  State<LockScreen> createState() => _LockState();
-}
-
-class _LockState extends State<LockScreen> {
-  String pin = '', error = '';
-  late Data currentSecurity = Map<String, dynamic>.from(widget.security);
-  Future<void> persist(Data value) async {
-    await widget.save(value);
-    if (mounted) setState(() => currentSecurity = value);
-  }
-
-  @override
-  void didUpdateWidget(covariant LockScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.security, widget.security))
-      currentSecurity = Map<String, dynamic>.from(widget.security);
-  }
-
-  bool busy = false;
-  Timer? countdown;
-  bool get english => Localizations.localeOf(context).languageCode == 'en';
-  String tr(String ar, String en) => english ? en : ar;
-  @override
-  void initState() {
-    super.initState();
-    if (widget.allowBiometrics &&
-        currentSecurity['bio'] == true &&
-        n(currentSecurity['retryAt']) <= walletClock().millisecondsSinceEpoch) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) biometric();
-      });
-    }
-    countdown = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && n(currentSecurity['retryAt']) > 0) {
-        setState(() {
-          if (n(currentSecurity['retryAt']) <=
-              walletClock().millisecondsSinceEpoch) {
-            currentSecurity = {...currentSecurity, 'retryAt': 0};
-          }
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    countdown?.cancel();
-    super.dispose();
-  }
-
-  Future<void> check() async {
-    if (busy) return;
-    final now = walletClock().millisecondsSinceEpoch;
-    if (n(currentSecurity['retryAt']) > now) return;
-    setState(() => busy = true);
-    try {
-      final verified = await Security.verify(pin, currentSecurity);
-      if (!mounted) return;
-      if (verified) {
-        await persist({...currentSecurity, 'failures': 0, 'retryAt': 0});
-        if (mounted) await widget.onUnlock();
-        return;
-      }
-      final failures = n(currentSecurity['failures']).toInt() + 1,
-          retry = failures % 5 == 0
-              ? now + min(600, 30 * pow(2, failures ~/ 5 - 1)).toInt() * 1000
-              : 0;
-      await persist(
-          {...currentSecurity, 'failures': failures, 'retryAt': retry});
-      if (mounted) setState(() => error = tr('رمز غير صحيح', 'Incorrect PIN'));
-    } catch (e) {
-      if (mounted) setState(() => error = '$e');
-    }
-    if (mounted) {
-      setState(() {
-        busy = false;
-        pin = '';
-      });
-    }
-  }
-
-  Future<void> biometric() async {
-    if (busy || !widget.allowBiometrics || currentSecurity['bio'] != true)
-      return;
-    setState(() => busy = true);
-    widget.onAuthenticationActivity?.call(true);
-    try {
-      final local = LocalAuthentication();
-      final verified = await local.canCheckBiometrics &&
-          await local.authenticate(
-              localizedReason: tr('افتح MyWallet', 'Unlock MyWallet'),
-              options: const AuthenticationOptions(biometricOnly: true));
-      if (!mounted) return;
-      if (verified)
-        await widget.onUnlock();
-      else
-        setState(() => error = tr('تعذّر التحقق بالبصمة. أدخل الرمز السري.',
-            'Could not verify biometrics. Enter your PIN.'));
-    } catch (_) {
-      if (mounted)
-        setState(() => error = tr('تعذّر التحقق بالبصمة. أدخل الرمز السري.',
-            'Could not verify biometrics. Enter your PIN.'));
-    } finally {
-      widget.onAuthenticationActivity?.call(false);
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  void key(String value) {
-    if (busy ||
-        n(currentSecurity['retryAt']) > walletClock().millisecondsSinceEpoch) {
-      return;
-    }
-    if (value == 'back') {
-      setState(() => pin = pin.isEmpty ? '' : pin.substring(0, pin.length - 1));
-      return;
-    }
-    if (pin.length >= (currentSecurity['len'] == 4 ? 4 : 6)) return;
-    setState(() => pin += value);
-    if (pin.length == (currentSecurity['len'] == 4 ? 4 : 6)) check();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final seconds = max(
-        0,
-        ((n(currentSecurity['retryAt']) -
-                    walletClock().millisecondsSinceEpoch) /
-                1000)
-            .ceil());
-    return PinSurface(
-        title: widget.prompt ?? tr('محفظتي', 'MyWallet'),
-        subtitle: tr('أدخل الرمز السري', 'Enter your PIN'),
-        pin: pin,
-        length: currentSecurity['len'] == 4 ? 4 : 6,
-        busy: busy,
-        error: seconds > 0
-            ? '${tr('حاول مرة أخرى بعد', 'Try again in')} $seconds ${tr('ثانية', 'seconds')}'
-            : error,
-        onKey: key,
-        onCancel: widget.onCancel,
-        onBiometric: widget.allowBiometrics && currentSecurity['bio'] == true
-            ? biometric
-            : null,
-        onHelp: widget.onCancel != null
-            ? null
-            : () => showDialog(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                        title: Text(tr('نسيت الرمز؟', 'Forgot your PIN?')),
-                        content: Text(tr(
-                            'بياناتك محفوظة ولن تُحذف. افتح التطبيق بالرمز أو بالبصمة إذا كانت مفعّلة.',
-                            'Your data is preserved. Unlock with your PIN or enabled biometrics.')),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: Text(tr('إغلاق', 'Close')))
-                        ])));
-  }
 }
 
 class WalletHome extends StatefulWidget {
@@ -600,16 +109,80 @@ class _HomeState extends State<WalletHome> {
   void initState() {
     super.initState();
     if (!widget.app.widget.testMode) {
-      marketTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (w.s['live'] != 0 &&
-            !widget.app.locked &&
+      // The shortest configurable interval is 30 s, so a 15 s check suffices.
+      marketTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        final active = !widget.app.locked &&
             w.s['setup'] == 1 &&
-            WidgetsBinding.instance.lifecycleState ==
-                AppLifecycleState.resumed) {
-          refreshMarket(silent: true);
-        }
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+        if (active && w.s['live'] != 0) refreshMarket(silent: true);
+        if (active) maybeAutoBackup();
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await maybeAutoBackup();
+        remindBackup();
       });
     }
+  }
+
+  bool backingUp = false;
+  DateTime? lastBackupAttempt;
+
+  /// Writes an automatic backup into the chosen folder when one is due (or
+  /// right away when [now] is true). Failed attempts are retried at most
+  /// every 6 hours, and the same error is shown only once.
+  Future<void> maybeAutoBackup({bool now = false}) async {
+    final clock = walletClock();
+    if (backingUp || !autoBackupEnabled(w)) return;
+    if (!now) {
+      if (!autoBackupDue(w, clock)) return;
+      if (lastBackupAttempt != null &&
+          clock.difference(lastBackupAttempt!) < const Duration(hours: 6)) {
+        return;
+      }
+    }
+    backingUp = true;
+    lastBackupAttempt = clock;
+    final settings = autoBackupSettings(w);
+    try {
+      final bytes = Uint8List.fromList(utf8.encode(
+          const JsonEncoder.withIndent('  ').convert(walletJsonBackup(w))));
+      await writeBackupFile('${settings['uri']}', autoBackupName(clock), bytes,
+          n(settings['keep']) > 0 ? n(settings['keep']).toInt() : 5);
+      await change(() {
+        w.s['abk'] = {
+          ...autoBackupSettings(w),
+          'last': clock.millisecondsSinceEpoch
+        }..remove('err');
+      }, undo: false, announce: false, reportErrors: false);
+      if (now) {
+        message(tr('تم حفظ نسخة احتياطية في المجلد',
+            'Backup saved to the folder'));
+      }
+    } catch (e) {
+      final text = e is PlatformException && e.message == 'NO_ACCESS'
+          ? tr('لا يوجد إذن بالكتابة في مجلد النسخ الاحتياطي. أعد اختيار المجلد.',
+              'No permission to write to the backup folder. Choose it again.')
+          : '${tr('تعذّر النسخ الاحتياطي التلقائي', 'Automatic backup failed')}: ${e is PlatformException ? e.message : e}';
+      if (now || autoBackupSettings(w)['err'] != text) {
+        message(text, error: true);
+        await change(() => w.s['abk'] = {...autoBackupSettings(w), 'err': text},
+            undo: false, announce: false, reportErrors: false);
+      }
+    } finally {
+      backingUp = false;
+    }
+  }
+
+  /// Once per app start: if the newest backup is over a month old.
+  void remindBackup() {
+    if (!backupOverdue(w, walletClock())) return;
+    widget.app.notices.show(
+        tr('مر أكثر من شهر دون نسخة احتياطية لبياناتك.',
+            'No backup of your data in over a month.'),
+        label: tr('النسخ الاحتياطي', 'Backups'),
+        onAction: () => openDynamic(
+            tr('النسخ الاحتياطي', 'Backups'), referenceBackups));
   }
 
   @override
@@ -633,10 +206,16 @@ class _HomeState extends State<WalletHome> {
     final old = w.copy(), before = jsonEncode(w.s);
     bool edited = false;
     try {
+      final schedule = jsonEncode([w.s['debts'], w.s['tasks'], w.s['lang']]);
       await widget.app.mutate(() {
         fn();
         edited = jsonEncode(w.s) != before;
       });
+      if (!widget.app.widget.testMode &&
+          jsonEncode([w.s['debts'], w.s['tasks'], w.s['lang']]) != schedule) {
+        unawaited(Reminders.sync(w)
+            .catchError((Object e) => logQuiet('reminders', e)));
+      }
       if (mounted) {
         setState(() {});
         if (announce && edited) {
@@ -780,13 +359,25 @@ class _HomeState extends State<WalletHome> {
                 ]));
       });
 
-  Widget empty(String ar, String english) => Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(children: [
-        const Icon(Icons.inbox_outlined, size: 48, color: Colors.grey),
-        const SizedBox(height: 12),
-        DisplayText(tr(ar, english), textAlign: TextAlign.center)
-      ]));
+  /// Empty state; with [action] it also offers the button that adds the
+  /// first item right there.
+  Widget empty(String ar, String english,
+          {String? action, String? actionEn, VoidCallback? onAction}) =>
+      Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(children: [
+            const Icon(Icons.inbox_outlined, size: 48, color: Colors.grey),
+            const SizedBox(height: 12),
+            DisplayText(tr(ar, english), textAlign: TextAlign.center),
+            if (action != null && onAction != null) ...[
+              const SizedBox(height: 14),
+              ReferenceButton(
+                  primary: true,
+                  minHeight: 42,
+                  onPressed: onAction,
+                  child: DisplayText(tr(action, actionEn ?? action)))
+            ]
+          ]));
   Widget monthPicker() => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -797,8 +388,12 @@ class _HomeState extends State<WalletHome> {
                 () => month = addMonths('$month-01', -1).substring(0, 7)),
             child: DisplayText(en ? '‹' : '›',
                 style: const TextStyle(fontSize: 16))),
-        DisplayText(monthLabel(month),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        Flexible(
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: DisplayText(monthLabel(month),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700)))),
         ReferenceButton(
             minHeight: 44,
             padding: const EdgeInsets.symmetric(horizontal: 17),
@@ -937,8 +532,10 @@ class _HomeState extends State<WalletHome> {
         'due',
         'note',
         'date',
-        'unlinked',
-        'factor'
+        'inst',
+        'count',
+        'every',
+        'first'
       ];
       spec = [
         ...spec
@@ -1150,6 +747,19 @@ class _HomeState extends State<WalletHome> {
                                                       ['months', 'start']
                                                           .contains(k) &&
                                                       values['plan'] != '1')
+                                                    return const SizedBox
+                                                        .shrink();
+                                                  // Receivables/payables: the due
+                                                  // date for one payment, count and
+                                                  // frequency for installments.
+                                                  if (values.containsKey('inst') &&
+                                                      ((['count', 'every', 'first']
+                                                                  .contains(k) &&
+                                                              values['inst'] !=
+                                                                  '1') ||
+                                                          (k == 'due' &&
+                                                              values['inst'] ==
+                                                                  '1')))
                                                     return const SizedBox
                                                         .shrink();
                                                   Widget field;
@@ -2026,6 +1636,8 @@ class _HomeState extends State<WalletHome> {
                                             replaceFormNumber = true;
                                           }),
                                       english: en,
+                                      value: controllers[activeFormNumber]
+                                          ?.text,
                                       onKey: (key) {
                                         final c =
                                             controllers[activeFormNumber]!;
@@ -2841,7 +2453,10 @@ class _HomeState extends State<WalletHome> {
               separator: i < visibleAccounts.length - 1),
         if (!w.accounts.any(
             (a) => w.liquid(a) && a['arch'] != 1 && w.balance(a).round() != 0))
-          empty('أضف حسابًا', 'Add an account')
+          empty('أضف حسابًا', 'Add an account',
+              action: '+ إضافة حساب',
+              actionEn: '+ Add account',
+              onAction: () => accountForm())
       ]));
     }
 
@@ -2960,7 +2575,7 @@ class _HomeState extends State<WalletHome> {
           : ReferenceCard(
               child: Column(children: [
               sectionTitle(
-                  tr('الاستحقاقات والالتزامات', 'Receivables & liabilities')),
+                  tr('الحقوق والالتزامات', 'Receivables & payables')),
               ...w
                   .list('debts')
                   .where((d) => w.debtLeftAt(d, today) > 0)
@@ -3040,10 +2655,7 @@ class _HomeState extends State<WalletHome> {
             ? null
             : known(() => w.toBase(w.balance(a), a['cur']));
     return InkWell(
-        onTap: () => refreshView(() {
-              detail = '${a['id']}';
-              tab = 2;
-            }),
+        onTap: () => openAccount(a),
         child: Container(
             key: ValueKey('home-account-${a['id']}'),
             decoration: BoxDecoration(
@@ -3520,7 +3132,7 @@ class _HomeState extends State<WalletHome> {
         goldDue = !silent ||
             lastGoldTry == null ||
             now.difference(lastGoldTry!).inMilliseconds >=
-                max(.5, n(w.s['gu']) > 0 ? n(w.s['gu']) : .5) * 60000,
+                max(.5, n(w.s['gu']) > 0 ? n(w.s['gu']) : 5) * 60000,
         fxDue = !silent ||
             lastFxTry == null ||
             now.difference(lastFxTry!).inMilliseconds >=
@@ -3541,7 +3153,15 @@ class _HomeState extends State<WalletHome> {
         () async {
           lastFxTry = now;
           try {
-            fx = await fetchRates(selection: '${w.s['sf'] ?? 'auto'}');
+            fx = await fetchRatesChecked(
+                Map<String, dynamic>.from(w.s['rates'] ?? {}),
+                selection: '${w.s['sf'] ?? 'auto'}');
+            final held = List<String>.from(fx!['held'] ?? const []);
+            if (held.isNotEmpty) {
+              errors.add(tr(
+                  'لم يُعتمد تغير كبير غير مؤكد في: ${held.join('، ')}',
+                  'Unconfirmed large change not applied: ${held.join(', ')}'));
+            }
           } catch (e) {
             errors.add('$e');
           }
@@ -3745,7 +3365,10 @@ class _HomeState extends State<WalletHome> {
         ...e.value.map(txTile)
       ],
       if (list.isEmpty)
-        empty('لا توجد حركات للفترة', 'No transactions in this period')
+        empty('لا توجد حركات للفترة', 'No transactions in this period',
+            action: '+ إضافة حركة',
+            actionEn: '+ Add transaction',
+            onAction: () => transactionForm())
     ];
   }
 
@@ -3994,15 +3617,7 @@ class _HomeState extends State<WalletHome> {
               number: true,
               value: existing == null ? '' : n(existing['amt']) / 100),
           field('acc', 'الحساب', 'Account',
-              options: {
-                ...opts,
-                // Expense only (the editor shows them last in the account row):
-                // consume a prepaid balance or accrue a liability.
-                for (final a in w.accounts.where((a) =>
-                    a['arch'] != 1 &&
-                    (a['type'] == 'pre' || a['type'] == 'acr')))
-                  '${a['id']}': '${a['name']} · ${symbol(a['cur'])}'
-              },
+              options: opts,
               value: existing?['acc'] ??
                   VoiceEngine(w).defaultAccount(w.accounts
                       .where((a) => w.liquid(a) && a['arch'] != 1)
@@ -4092,20 +3707,6 @@ class _HomeState extends State<WalletHome> {
       if (v <= 0 || !validDate(r['date'])) {
         throw StateError(tr('راجع المبلغ والتاريخ', 'Check amount and date'));
       }
-      final ledger = w.account(r['acc']);
-      if (ledger != null && !w.liquid(ledger)) {
-        if (r['type'] != 'out') {
-          throw StateError(tr(
-              'المقدم والمستحق متاحان للمصروف فقط',
-              'Prepaid and accrued accounts are available for expenses only'));
-        }
-        if (ledger['type'] == 'pre' &&
-            existing == null &&
-            v > w.balance(ledger, '${r['date']}') + 1e-6) {
-          throw StateError(tr('رصيد المقدم لا يغطي الاستهلاك',
-              'Prepaid balance does not cover this consumption'));
-        }
-      }
       await change(() {
         final t = {
           ...?existing,
@@ -4142,7 +3743,7 @@ class _HomeState extends State<WalletHome> {
           return;
         }
         w.putTx(t);
-        w.s['lastAcc'] = t['acc'];
+        if (w.account(t['acc'])?['type'] != 'pre') w.s['lastAcc'] = t['acc'];
         final tx = w.transactions.where((x) => x['feeFor'] != t['id']).toList();
         w.s['tx'] = tx;
         if (r['type'] == 'tr' && r['fee'] != '') {
@@ -4281,11 +3882,13 @@ class _HomeState extends State<WalletHome> {
                 children: [
                   if (grouped.length > 1)
                     Row(children: [
-                      DisplayText(
-                          '${OriginalData.values['flags'][group.key] ?? ''} ${en ? group.key : OriginalData.values['currencies'][group.key]?[0] ?? group.key}',
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w800)),
-                      const Spacer(),
+                      Expanded(
+                          child: DisplayText(
+                              '${OriginalData.values['flags'][group.key] ?? ''} ${en ? group.key : OriginalData.values['currencies'][group.key]?[0] ?? group.key}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 15, fontWeight: FontWeight.w800))),
                       ReferenceMoneyText(symbol(group.key),
                           style: TextStyle(
                               fontSize: 15,
@@ -4664,7 +4267,11 @@ class _HomeState extends State<WalletHome> {
       ]),
       ReferenceCard(
           child: Column(children: [
-        if (entries.isEmpty) empty('لا حركات', 'No entries'),
+        if (entries.isEmpty)
+          empty('لا حركات', 'No entries',
+              action: '+ إضافة حركة',
+              actionEn: '+ Add transaction',
+              onAction: () => transactionForm()),
         for (final group in groups.entries) ...[
           Container(
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
@@ -5214,7 +4821,10 @@ class _HomeState extends State<WalletHome> {
           }),
         if (list.isEmpty)
           empty('أضف هدفًا ثم اختر تخصيصًا يدويًا أو اربطه بالمدخرات الفعلية.',
-              'Add a goal, then allocate manually or link it to actual savings.')
+              'Add a goal, then allocate manually or link it to actual savings.',
+              action: '+ إضافة هدف',
+              actionEn: '+ Add goal',
+              onAction: () => goalForm())
       ]))
     ];
   }
@@ -5433,6 +5043,7 @@ class _HomeState extends State<WalletHome> {
                                     r['id'] == activeShare && r['on'] == true))
                               ReferenceNumberPad(
                                   english: en,
+                                  value: controllers[activeShare]?.text,
                                   onDone: () =>
                                       update(() => activeShare = null),
                                   onClear: () => update(
@@ -5807,7 +5418,10 @@ class _HomeState extends State<WalletHome> {
                 fontSize: 12, fontWeight: FontWeight.w600, color: colors.muted))
       ] else
         empty('أضف أول ذهب وتابع قيمته وأرباحه أولًا بأول',
-            'Add your first gold lot and track its value and gains'),
+            'Add your first gold lot and track its value and gains',
+            action: '+ إضافة ذهب',
+            actionEn: '+ Add gold',
+            onAction: () => goldBuyForm()),
       if (all.any((l) => rows(l['sales']).isNotEmpty))
         ReferenceButton(
             onPressed: () => openDynamic(
@@ -6700,7 +6314,9 @@ class _HomeState extends State<WalletHome> {
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const ReferenceReportIcon(0),
               const SizedBox(width: 4),
-              DisplayText(tr('الملخص', 'Summary'))
+              Flexible(
+                  child: DisplayText(tr('الملخص', 'Summary'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis))
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const ReferenceReportIcon(1),
@@ -7376,10 +6992,10 @@ class _HomeState extends State<WalletHome> {
                       prepaidPage)),
               moreRow(
                   '🤝',
-                  tr('الديون والحقوق', 'Debts and rights'),
+                  tr('الحقوق والالتزامات', 'Receivables & payables'),
                   tr('السلف والاستلام والسداد',
                       'Loans, receipts and repayment'),
-                  () => openDynamic(tr('الديون والحقوق', 'Debts and rights'),
+                  () => openDynamic(tr('الحقوق والالتزامات', 'Receivables & payables'),
                       referenceDebts)),
               moreRow(
                   '⚖️',
@@ -7515,11 +7131,11 @@ class _HomeState extends State<WalletHome> {
               color: d['dir'] == 'out'
                   ? ReferencePalette.of(context).income
                   : ReferencePalette.of(context).expense)),
-      onTap: () => debtActions(d));
+      onTap: () => openDebtPage(d));
   Future<void> debtForm([Data? d]) async {
     final r = await form(
-        tr(d == null ? 'إضافة حق أو دين' : 'تعديل حق أو دين',
-            d == null ? 'Add receivable or debt' : 'Edit receivable or debt'),
+        tr(d == null ? 'إضافة حق أو التزام' : 'تعديل حق أو التزام',
+            d == null ? 'Add receivable or payable' : 'Edit receivable or payable'),
         [
           field('who', 'اسم الشخص', 'Person', value: d?['who']),
           field('dir', 'الاتجاه', 'Direction',
@@ -7536,19 +7152,31 @@ class _HomeState extends State<WalletHome> {
             '': tr('دون حركة مالية', 'No cash transaction'),
             ...accountOptions(cashOnly: true)
           }),
-          field('date', 'التاريخ', 'Date',
-              value: d?['date'] ?? today, type: 'date'),
+
           field('due', 'تاريخ الاستحقاق', 'Due date',
               value: d?['due'] ?? '', type: 'date'),
           field('note', 'ملاحظة', 'Note', value: d?['note']),
-          if (d != null)
-            field('unlinked', 'مسدد سابق خارج سجل الدفعات',
-                'Earlier unrecorded repayments',
-                number: true, value: w.debtUnlinked(d) / 100),
-          if (d != null)
-            field('factor', 'سعر تحويل عملة الدين عند تغييرها',
-                'Old to new debt currency rate',
-                number: true, value: 1)
+          field('inst', 'السداد', 'Repayment',
+              value: d != null && w.debtPlan(d) != null ? '1' : '0',
+              options: {
+                '0': tr('دفعة واحدة', 'Single payment'),
+                '1': tr('على أقساط', 'In installments')
+              }),
+          field('count', 'عدد الأقساط', 'Number of installments',
+              number: true,
+              value: d == null ? '' : (w.debtPlan(d)?['n'] ?? '')),
+
+          field('first', 'تاريخ أول قسط (اختياري)',
+              'First installment date (optional)',
+              type: 'date',
+              value: d == null ? '' : (w.debtPlan(d)?['start'] ?? '')),
+          field('every', 'التكرار', 'Frequency',
+              value: d == null ? 'm' : (w.debtPlan(d)?['every'] ?? 'm'),
+              options: {
+                'w': tr('أسبوعيًا', 'Weekly'),
+                'm': tr('شهريًا', 'Monthly'),
+                'q': tr('كل 3 أشهر', 'Every 3 months')
+              }),
         ],
         onDelete: d == null
             ? null
@@ -7567,79 +7195,65 @@ class _HomeState extends State<WalletHome> {
       if (amt <= 0 || r['who'] == '') {
         throw StateError(tr('راجع الاسم والمبلغ', 'Check name and amount'));
       }
+      // A new debt starts today; the first installment falls one period
+      // (week, month or 3 months) later. Editing keeps an existing start
+      // unless the frequency changes.
+      final debtDate = '${d?['date'] ?? today}';
+      final oldPlan = d == null ? null : w.debtPlan(d);
+      // The first installment falls on the chosen date; with none, an
+      // existing plan keeps its start (unless the frequency changes) and a
+      // new one starts one period after today.
+      final plan = w.debtPlanFrom({
+        ...r,
+        'first': '${r['first'] ?? ''}'.isNotEmpty
+            ? r['first']
+            : oldPlan != null && oldPlan['every'] == r['every']
+                ? oldPlan['start']
+                : ''
+      }, debtDate);
+      final values = {...r}
+        ..removeWhere((k, _) => ['inst', 'count', 'first', 'every'].contains(k));
+      if (plan != null) {
+        values['due'] = addDebtPeriods('${plan['start']}', '${plan['every']}',
+            n(plan['n']).toInt() - 1);
+      }
       await change(() {
+        final did = d?['id'] ?? id();
         if (d != null) {
-          w.editDebt(d['id'], {
+          // Earlier unrecorded repayments are kept as they are; a currency
+          // change converts the history at the wallet's current rates.
+          w.editDebt(did, {
             ...d,
-            ...r,
+            ...values,
             'amt': amt,
-            'unlinked': amount(r['unlinked']),
-            'factor': n(asciiDigits(r['factor']))
+            'unlinked': w.debtUnlinked(d),
+            'factor': r['cur'] == d['cur']
+                ? 1
+                : w.rate('${r['cur']}') / w.rate('${d['cur']}')
           });
         } else {
-          w.newDebt({...r, 'id': id(), 'amt': amt}, r['acc']);
+          w.newDebt({...values, 'id': did, 'amt': amt, 'date': today}, r['acc']);
         }
+        final saved = w.list('debts').firstWhere((x) => x['id'] == did);
+        if (plan == null) {
+          saved.remove('plan');
+        } else {
+          saved['plan'] = plan;
+        }
+        w.upsert('debts', saved);
       });
     } catch (e) {
       message('$e', error: true);
     }
   }
 
-  Future<void> debtActions(Data d, {String? initialChoice}) async {
-    final choice = initialChoice ??
-        await showModalBottomSheet<String>(
-            context: context,
-            builder: (ctx) => SafeArea(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  ListTile(
-                      title: DisplayText(tr('تسجيل دفعة', 'Record payment')),
-                      onTap: () => Navigator.pop(ctx, 'pay')),
-                  ListTile(
-                      title: DisplayText(tr('سجل الحركات والدفعات',
-                          'Transactions and repayments')),
-                      onTap: () => Navigator.pop(ctx, 'history')),
-                  ListTile(
-                      title: DisplayText(tr('تعديل', 'Edit')),
-                      onTap: () => Navigator.pop(ctx, 'edit')),
-                  ListTile(
-                      title: DisplayText(
-                          tr('حذف الدين وحركاته',
-                              'Delete debt and its transactions'),
-                          style: TextStyle(
-                              color: ReferencePalette.of(context).expense)),
-                      onTap: () => Navigator.pop(ctx, 'delete'))
-                ])));
+  /// Debt actions used by the debt page buttons ('pay', 'edit', 'delete',
+  /// 'history').
+  Future<void> debtActions(Data d,
+      {String? initialChoice, double? payAmount}) async {
+    final choice = initialChoice;
     if (choice == 'history') {
-      await openDynamic(
-          tr('سجل الحركات والدفعات', 'Transactions and repayments'),
-          () => [
-                ...w.transactions.where((t) => t['debtId'] == d['id']).map(
-                    (t) => ListTile(
-                        title: DisplayText(
-                            '${t['date']} · ${fmt(n(t['amt']), t['cur'])}'),
-                        subtitle: DisplayText(aName(t['acc'])),
-                        onTap: () => transactionForm(existing: t))),
-                ...rows(w
-                        .list('debts')
-                        .firstWhere((x) => x['id'] == d['id'])['payments'])
-                    .map((p) => ListTile(
-                        title: DisplayText(
-                            '${p['date']} · ${fmt(n(p['amt']), d['cur'])}'),
-                        subtitle: DisplayText(tr(
-                            'خارج حسابات المحفظة', 'Outside wallet accounts')),
-                        onTap: () => externalPaymentForm(d, p),
-                        trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () async {
-                              if (await confirm(
-                                  tr('حذف الدفعة؟', 'Delete repayment?'),
-                                  tr('سيُعاد مبلغها إلى المتبقي على الدين.',
-                                      'The amount will return to the debt balance.'))) {
-                                await change(() => w.updateExternalPayment(
-                                    d['id'], p['id'], null));
-                              }
-                            })))
-              ]);
+      await openDebtPage(d);
     } else if (choice == 'edit') {
       await debtForm(d);
     } else if (choice == 'delete') {
@@ -7655,7 +7269,11 @@ class _HomeState extends State<WalletHome> {
     } else if (choice == 'pay') {
       final r = await form(tr('تسجيل دفعة', 'Record payment'), [
         field('amt', 'المبلغ', 'Amount',
-            number: true, value: (n(d['amt']) - n(d['paid'])) / 100),
+            number: true,
+            value: (payAmount ??
+                    w.nextDebtInstallment(d)?['left'] ??
+                    (n(d['amt']) - n(d['paid']))) /
+                100),
         field('acc', 'الحساب', 'Account', options: {
           '': tr('خارج حسابات المحفظة', 'Outside wallet accounts'),
           ...accountOptions(cashOnly: true)
@@ -8165,8 +7783,12 @@ class _HomeState extends State<WalletHome> {
     return saved ? '${r['n']}' : null;
   }
 
+  /// Alerts swiped away, hidden at once while the change is saved.
+  final Set<String> swipedAlerts = {};
+
   List<Widget> notifications() {
-    final list = w.visibleAlerts();
+    final list = w.visibleAlerts()
+      ..removeWhere((a) => swipedAlerts.contains('${a['k']}'));
     final read = w.s['al']?['r'] ?? {};
     final rank = {'danger': 0, 'warn': 1, 'info': 2, 'ok': 3};
     list.sort((a, b) {
@@ -8200,7 +7822,16 @@ class _HomeState extends State<WalletHome> {
         ReferenceCard(
             child: DisplayText(tr('✅ لا توجد تنبيهات', '✅ No alerts'))),
       for (final a in list)
-        ReferenceCard(
+        // Swipe left or right to clear an alert, like the delete button.
+        Dismissible(
+            key: ValueKey('alert-${a['k']}'),
+            direction: DismissDirection.horizontal,
+            onDismissed: (_) {
+              refreshView(() => swipedAlerts.add('${a['k']}'));
+              change(() => w.markAlerts(['${a['k']}'], dismiss: true),
+                  announce: false);
+            },
+            child: ReferenceCard(
             child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: DisplayText(a['ic'],
@@ -8219,6 +7850,14 @@ class _HomeState extends State<WalletHome> {
                   }
                   if (a['sp'] == 'notes') {
                     openDynamic(tr('المهام', 'Tasks'), tasksPage);
+                    return;
+                  }
+                  if (a['sp'] == 'debt' || a['sp'] == 'pe') {
+                    openDynamic(
+                        a['sp'] == 'debt'
+                            ? tr('الحقوق والالتزامات', 'Receivables & payables')
+                            : tr('المقدم والمستحق', 'Prepaid and accrued'),
+                        () => secondaryPage('${a['sp']}'));
                     return;
                   }
                   if (a['go'] == 'set') {
@@ -8246,7 +7885,7 @@ class _HomeState extends State<WalletHome> {
                       onPressed: () => change(
                           () => w.markAlerts(['${a['k']}'], dismiss: true)),
                       icon: const Icon(Icons.delete_outline))
-                ])))
+                ]))))
     ];
   }
 
@@ -8260,153 +7899,6 @@ class _HomeState extends State<WalletHome> {
 
   List<Widget> voiceSettings() => referenceVoice();
 
-  List<Widget> settingsPanels() => [
-        card([
-          heading('المظهر واللغة', 'Appearance & language'),
-          ListTile(
-              title: DisplayText(tr('اللغة', 'Language')),
-              trailing: DropdownButton<String>(
-                  value: en ? 'en' : 'ar',
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'ar', child: DisplayText('العربية')),
-                    DropdownMenuItem(value: 'en', child: DisplayText('English'))
-                  ],
-                  onChanged: (v) =>
-                      change(() => w.s['lang'] = v, undo: false))),
-          ListTile(
-              title: DisplayText(tr('المظهر', 'Theme')),
-              trailing: DropdownButton<String>(
-                  value: ['auto', 'light', 'dark'].contains(w.s['theme'])
-                      ? w.s['theme']
-                      : 'auto',
-                  items: [
-                    DropdownMenuItem(
-                        value: 'auto',
-                        child: DisplayText(tr('النظام', 'System'))),
-                    DropdownMenuItem(
-                        value: 'light',
-                        child: DisplayText(tr('فاتح', 'Light'))),
-                    DropdownMenuItem(
-                        value: 'dark', child: DisplayText(tr('داكن', 'Dark')))
-                  ],
-                  onChanged: (v) =>
-                      change(() => w.s['theme'] = v, undo: false))),
-          SwitchListTile(
-              title: DisplayText(
-                  tr('الأرقام الهندية ١٢٣', 'Arabic Indic digits ١٢٣')),
-              value: w.s['nfmt'] == 'hindi',
-              onChanged: (v) => change(
-                  () => w.s['nfmt'] = v ? 'hindi' : 'arabic',
-                  undo: false))
-        ]),
-        card([
-          heading('العملات والأسعار', 'Currencies & prices'),
-          ListTile(
-              title: DisplayText(tr('العملة الرئيسية', 'Base currency')),
-              trailing: DropdownButton<String>(
-                  value: w.base,
-                  items: currencies
-                      .map((c) =>
-                          DropdownMenuItem(value: c, child: DisplayText(c)))
-                      .toList(),
-                  onChanged: (v) => change(() {
-                        w.stampTransactions();
-                        w.s['base'] = v;
-                      }, undo: false))),
-          menu(Icons.edit_outlined, 'سعر صرف يدوي', 'Manual exchange rate',
-              manualRate),
-          menu(Icons.currency_exchange, 'تحديث الأسعار', 'Update prices',
-              () => refreshMarket()),
-          SwitchListTile(
-              title: DisplayText(
-                  tr('التحديث التلقائي (15 دقيقة)', 'Auto refresh (15 min)')),
-              value: w.s['live'] != 0,
-              onChanged: (v) =>
-                  change(() => w.s['live'] = v ? 1 : 0, undo: false))
-        ]),
-        card([
-          heading('الحماية', 'Security'),
-          menu(
-              Icons.lock_outline,
-              widget.app.security['hash'] == null
-                  ? 'تعيين رمز دخول'
-                  : 'تغيير رمز الدخول',
-              widget.app.security['hash'] == null ? 'Set PIN' : 'Change PIN',
-              setupPin),
-          if (widget.app.security['hash'] != null) ...[
-            SwitchListTile(
-                title: DisplayText(tr('فتح بالبصمة', 'Biometric unlock')),
-                value: widget.app.security['bio'] == true,
-                onChanged: (v) async {
-                  try {
-                    if (v) {
-                      final a = LocalAuthentication();
-                      if (!await a.canCheckBiometrics ||
-                          !await a.authenticate(
-                              localizedReason: tr('تفعيل فتح المحفظة بالبصمة',
-                                  'Enable biometric unlock'),
-                              options: const AuthenticationOptions(
-                                  biometricOnly: true))) return;
-                    }
-                    await widget.app
-                        .setSecurity({...widget.app.security, 'bio': v});
-                    if (mounted) setState(() {});
-                  } catch (e) {
-                    message('$e', error: true);
-                  }
-                }),
-            menu(Icons.lock_open, 'إزالة رمز الدخول', 'Remove PIN', () async {
-              if (await verifyPin()) {
-                await widget.app.setSecurity({});
-                if (mounted) setState(() {});
-              }
-            })
-          ],
-          SwitchListTile(
-              title: DisplayText(tr('منع تصوير الشاشة', 'Prevent screenshots')),
-              value: w.s['secureScreen'] == true,
-              onChanged: (v) async {
-                try {
-                  await const MethodChannel('mywallet/platform')
-                      .invokeMethod('secure', v);
-                  await change(() => w.s['secureScreen'] = v, undo: false);
-                } catch (e) {
-                  message('$e', error: true);
-                }
-              })
-        ]),
-        card([
-          heading('البيانات والنسخ الاحتياطي', 'Data & backups'),
-          menu(Icons.file_download_outlined, 'تصدير JSON', 'Export JSON',
-              () async {
-            try {
-              widget.app.allowExternalFlow();
-              await exportJson(w);
-            } catch (e) {
-              message('$e', error: true);
-            }
-          }),
-          menu(Icons.table_view_outlined, 'تصدير Excel', 'Export Excel',
-              () async {
-            try {
-              widget.app.allowExternalFlow();
-              await exportExcel(w);
-            } catch (e) {
-              message('$e', error: true);
-            }
-          }),
-          menu(Icons.file_upload_outlined, 'استيراد JSON أو Excel',
-              'Import JSON / Excel', importData)
-        ]),
-        card([
-          DisplayText(
-              tr('MyWallet · الإصدار 3.0.24', 'MyWallet · Version 3.0.24')),
-          DisplayText(tr(
-              'نقل البيانات من النسخة الأصلية عبر تصدير JSON ثم استيراده هنا.',
-              'Transfer data by exporting JSON from the original app and importing it here.'))
-        ])
-      ];
   Future<void> manualRate() async {
     final r = await form(tr('تعديل الأسعار يدويًا', 'Set manual prices'), [
       field('cur', 'العملة', 'Currency',
@@ -8470,10 +7962,16 @@ class _HomeState extends State<WalletHome> {
     final pin = await Navigator.push<String>(context,
         MaterialPageRoute(builder: (_) => NewPinScreen(length: length)));
     if (pin == null || !mounted) return;
-    final nextSecurity = await Security.setup(pin);
+    final nextSecurity = await Security.setup(pin),
+        firstPin = widget.app.security['hash'] == null;
     if (!mounted) return;
-    await widget.app.setSecurity(
-        {...nextSecurity, 'delay': widget.app.security['delay'] ?? 0});
+    await widget.app.setSecurity({
+      ...nextSecurity,
+      'delay': widget.app.security['delay'] ?? 0,
+      // Changing the PIN keeps biometric unlock as the user left it.
+      'bio': widget.app.security['bio'] == true
+    });
+    if (firstPin) await widget.app.applyScreenPrivacy();
     widget.app.lockNow();
   }
 
@@ -8486,10 +7984,23 @@ class _HomeState extends State<WalletHome> {
           withData: true);
       if (f == null) return;
       final selected = f.files.single;
+      if (selected.size > maxImportBytes) {
+        throw const FormatException(
+            'الملف أكبر من 25 ميجابايت / File is larger than 25 MB');
+      }
       final bytes = selected.bytes ?? await File(selected.path!).readAsBytes();
-      final next = selected.extension?.toLowerCase() == 'xlsx'
-          ? importExcel(bytes)
-          : Wallet.decode(utf8.decode(bytes));
+      final ext = '${selected.extension}'.toLowerCase();
+      if (mounted) setState(() => busy = true);
+      final Wallet next;
+      try {
+        // Parsing runs on a background isolate so large files do not freeze
+        // the UI (no "app not responding" dialog).
+        next = widget.app.widget.testMode
+            ? decodeImport(bytes, ext)
+            : await compute(decodeImportJob, [bytes, ext]);
+      } finally {
+        if (mounted) setState(() => busy = false);
+      }
       if (!mounted) return;
       if (!await confirm(tr('معاينة الاستيراد', 'Import preview'),
           '${tr('حسابات', 'Accounts')}: ${next.accounts.length}\n${tr('حركات', 'Transactions')}: ${next.transactions.length}\n${tr('سيتم استبدال بيانات نسخة Flutter الحالية.', 'This replaces the current Flutter wallet.')}')) {
@@ -8498,9 +8009,11 @@ class _HomeState extends State<WalletHome> {
       await change(() => widget.app.wallet = next);
       try {
         await Reminders.sync(next);
-      } catch (_) {}
+      } catch (e) {
+        logQuiet('reminders', e);
+      }
     } catch (e) {
-      message('${tr('تعذر الاستيراد', 'Import failed')}: $e');
+      message('${tr('تعذر الاستيراد', 'Import failed')}: $e', error: true);
     }
   }
 

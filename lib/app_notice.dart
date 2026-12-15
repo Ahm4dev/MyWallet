@@ -22,11 +22,14 @@ class AppNoticeController extends ChangeNotifier {
   VoidCallback? action;
   bool error = false;
   Timer? timer;
+  /// Changes with every message so a swiped-away one is a new widget.
+  int serial = 0;
   void show(String text,
       {bool isError = false, String? label, VoidCallback? onAction}) {
     if (message == text && action == onAction && error == isError) return;
     timer?.cancel();
     message = text;
+    serial++;
     error = isError;
     actionLabel = label;
     action = onAction;
@@ -71,7 +74,13 @@ class AppNoticeHost extends StatelessWidget {
                             bottom: false,
                             child: Padding(
                                 padding: const EdgeInsets.only(top: 8),
-                                child: Semantics(
+                                // Swipe left or right to hide it at once.
+                                child: Dismissible(
+                                    key: ValueKey(
+                                        'app-top-notice-${controller.serial}'),
+                                    direction: DismissDirection.horizontal,
+                                    onDismissed: (_) => controller.dismiss(),
+                                    child: Semantics(
                                     liveRegion: true,
                                     child: Material(
                                         key: const ValueKey('app-top-notice'),
@@ -121,7 +130,7 @@ class AppNoticeHost extends StatelessWidget {
                                                   icon: Icon(Icons.close,
                                                       size: 17, color: c.muted),
                                                   onPressed: controller.dismiss)
-                                            ])))))))
+                                            ]))))))))
                 ])));
   }
 }

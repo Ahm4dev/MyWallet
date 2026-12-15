@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:cryptography/cryptography.dart';
@@ -8,38 +11,195 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'engine.dart';
+import 'debt_plan.dart';
 import 'excel_wallet.dart';
 import 'entry_rules.dart';
 
+/// Single source for the version shown in the app and written to backups.
+const appVersion = '3.0.39';
+
+/// Logs an error that is intentionally not shown to the user.
+void logQuiet(String where, Object error) {
+  if (kDebugMode) debugPrint('[MyWallet] $where: $error');
+}
+
+/// Returns the 256-bit data key protected by the Android Keystore.
+Future<List<int>> platformWalletKey() async {
+  final key = await const MethodChannel('mywallet/platform')
+      .invokeMethod<Uint8List>('walletKey');
+  if (key == null || key.length != 32) {
+    throw StateError('تعذر فتح مفتاح التشفير / Encryption key unavailable');
+  }
+  return key;
+}
+
+const _magic = [0x4d, 0x57, 0x45, 0x31]; // "MWE1"
+
+Future<Uint8List> encryptWalletText(String text, List<int> key) async {
+  final box = await AesGcm.with256bits()
+      .encrypt(utf8.encode(text), secretKey: SecretKey(key));
+  return Uint8List.fromList(
+      [..._magic, ...box.nonce, ...box.cipherText, ...box.mac.bytes]);
+}
+
+Future<String> decryptWalletText(Uint8List bytes, List<int> key) async {
+  if (bytes.length < 4 + 12 + 16 ||
+      !List.generate(4, (i) => bytes[i] == _magic[i]).every((x) => x)) {
+    throw const FormatException('ملف مشفر غير صالح / Invalid encrypted file');
+  }
+  final box = SecretBox(bytes.sublist(16, bytes.length - 16),
+      nonce: bytes.sublist(4, 16), mac: Mac(bytes.sublist(bytes.length - 16)));
+  return utf8.decode(
+      await AesGcm.with256bits().decrypt(box, secretKey: SecretKey(key)));
+}
+
+Future<Uint8List> _encryptJob(List<Object> args) =>
+    encryptWalletText(args[0] as String, args[1] as List<int>);
+
+/// Background-isolate entry point for [decodeImport]: [bytes, extension].
+Wallet decodeImportJob(List<Object> args) =>
+    decodeImport(args[0] as Uint8List, args[1] as String);
+
+/// Encrypted (on device) or plain (tests) storage. Writes are serialized and
+/// the previous generation of the wallet is kept as `.bak`.
 class Storage {
   final Directory dir;
-  Storage(this.dir);
+  final Future<List<int>> Function()? keyLoader;
+  Storage(this.dir, {this.keyLoader});
   static Future<Storage> open() async =>
-      Storage(await getApplicationSupportDirectory());
-  File get file => File('${dir.path}/wallet.json');
-  Future<Wallet> load() async {
-    if (!await file.exists()) return Wallet();
-    return Wallet.decode(await file.readAsString());
+      Storage(await getApplicationSupportDirectory(),
+          keyLoader: platformWalletKey);
+
+  bool get encrypted => keyLoader != null;
+  Future<List<int>>? _key;
+  Future<List<int>> get key => _key ??= keyLoader!();
+  Completer<void>? _busy;
+
+  /// Runs file jobs one at a time so two saves never share a temp file.
+  Future<T> serial<T>(Future<T> Function() job) async {
+    while (_busy != null) {
+      await _busy!.future;
+    }
+    final done = _busy = Completer<void>();
+    try {
+      return await job();
+    } finally {
+      _busy = null;
+      done.complete();
+    }
   }
 
-  Future<void> save(Wallet w) async {
+  String _path(String name) => '${dir.path}/$name';
+  File get file => File(_path(encrypted ? 'wallet.enc' : 'wallet.json'));
+  File get backup => File('${file.path}.bak');
+  File get _securityFile =>
+      File(_path(encrypted ? 'security.enc' : 'security.json'));
+
+  Future<String> _readText(File f) async => encrypted
+      ? await decryptWalletText(await f.readAsBytes(), await key)
+      : await f.readAsString();
+
+  Future<void> _writeText(File target, String text,
+      {bool keepBackup = false}) async {
+    final temp =
+        File('${target.path.replaceAll(RegExp(r'\.[a-z]+$'), '')}.pending');
+    if (encrypted) {
+      final k = await key;
+      final bytes = text.length > 200000
+          ? await compute(_encryptJob, [text, k])
+          : await encryptWalletText(text, k);
+      await temp.writeAsBytes(bytes, flush: true);
+    } else {
+      await temp.writeAsString(text, flush: true);
+    }
+    if (keepBackup && await target.exists()) {
+      await target.rename('${target.path}.bak');
+    }
+    await temp.rename(target.path);
+  }
+
+  /// Moves unencrypted files from older versions into encrypted storage.
+  Future<void> _migratePlain() async {
+    if (!encrypted) return;
+    for (final pair in [
+      ['wallet.json', 'wallet.enc'],
+      ['security.json', 'security.enc']
+    ]) {
+      final plain = File(_path(pair[0])), target = File(_path(pair[1]));
+      if (await plain.exists()) {
+        if (!await target.exists()) {
+          final text = await plain.readAsString();
+          jsonDecode(text);
+          await _writeText(target, text);
+        }
+        await plain.delete();
+      }
+    }
+    for (final name in [
+      'wallet.json.bak',
+      'wallet.pending',
+      'security.pending'
+    ]) {
+      final f = File(_path(name));
+      if (await f.exists()) await f.delete();
+    }
+  }
+
+  Future<Wallet> load() => serial(() async {
+        await _migratePlain();
+        if (!await file.exists()) {
+          if (await backup.exists()) {
+            return Wallet.decode(await _readText(backup));
+          }
+          return Wallet();
+        }
+        return Wallet.decode(await _readText(file));
+      });
+
+  /// Last good generation, offered by the recovery screen.
+  Future<Wallet?> loadBackup() => serial(() async {
+        if (!await backup.exists()) return null;
+        try {
+          return Wallet.decode(await _readText(backup));
+        } catch (e) {
+          logQuiet('loadBackup', e);
+          return null;
+        }
+      });
+
+  /// The unreadable file as text (raw bytes as Base64 if it cannot even be
+  /// decrypted) so it can be shared for manual recovery.
+  Future<File?> exportDamaged() => serial(() async {
+        if (!await file.exists()) return null;
+        String text;
+        try {
+          text = await _readText(file);
+        } catch (_) {
+          text = base64Encode(await file.readAsBytes());
+        }
+        final out = File(
+            '${(await getTemporaryDirectory()).path}/wallet-damaged-$today.txt');
+        await out.writeAsString(text, flush: true);
+        return out;
+      });
+
+  Future<void> save(Wallet w) {
     w.validate();
-    final temp = File('${dir.path}/wallet.pending');
-    await temp.writeAsString(jsonEncode(w.s), flush: true);
-    await temp.rename(file.path);
+    final text = jsonEncode(w.s);
+    return serial(() => _writeText(file, text, keepBackup: true));
   }
 
-  Future<Data> security() async {
-    final f = File('${dir.path}/security.json');
-    return await f.exists()
-        ? Map<String, dynamic>.from(jsonDecode(await f.readAsString()))
-        : {};
-  }
+  Future<Data> security() => serial(() async {
+        await _migratePlain();
+        final f = _securityFile;
+        return await f.exists()
+            ? Map<String, dynamic>.from(jsonDecode(await _readText(f)))
+            : <String, dynamic>{};
+      });
 
-  Future<void> saveSecurity(Data s) async {
-    final f = File('${dir.path}/security.pending');
-    await f.writeAsString(jsonEncode(s), flush: true);
-    await f.rename('${dir.path}/security.json');
+  Future<void> saveSecurity(Data s) {
+    final text = jsonEncode(s);
+    return serial(() => _writeText(_securityFile, text));
   }
 }
 
@@ -111,6 +271,12 @@ Future<dynamic> getJson(String url) async {
   }
 }
 
+/// currency-api endpoints (latest release, CDN then mirror).
+List<String> currencyApiUrls() => const [
+      'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
+      'https://latest.currency-api.pages.dev/v1/currencies/usd.json'
+    ];
+
 Future<Data> fetchRates(
     {String selection = 'auto',
     Future<dynamic> Function(String)? request}) async {
@@ -123,10 +289,7 @@ Future<Data> fetchRates(
   for (final provider in selection == 'auto' ? ['api', 'erapi'] : [selection]) {
     if (currencies.every(all.containsKey)) break;
     final urls = provider == 'api'
-        ? [
-            'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
-            'https://latest.currency-api.pages.dev/v1/currencies/usd.json'
-          ]
+        ? currencyApiUrls()
         : provider == 'erapi'
             ? ['https://open.er-api.com/v6/latest/USD']
             : <String>[];
@@ -134,8 +297,9 @@ Future<Data> fetchRates(
       try {
         final value = await fetch(url),
             rates = provider == 'api' ? value['usd'] : value['rates'];
-        if (rates is! Map)
+        if (rates is! Map) {
           throw const FormatException('Invalid currency rates');
+        }
         final source = provider == 'api' ? 'currency-api' : 'ExchangeRate-API';
         var count = 0;
         for (final code in currencies) {
@@ -165,8 +329,71 @@ Future<Data> fetchRates(
   };
 }
 
+/// A rate that moves more than [limit] from the stored rate is applied only
+/// when the other provider confirms it within 3%; otherwise it is held and
+/// the stored rate stays. A single provider can no longer move a rate alone.
+Future<Data> fetchRatesChecked(Map current,
+    {String selection = 'auto',
+    double limit = .2,
+    Future<dynamic> Function(String)? request}) async {
+  final result = await fetchRates(selection: selection, request: request),
+      rates = Map<String, dynamic>.from(result['rates']),
+      providers = Map<String, dynamic>.from(result['providers']);
+  bool jump(String code, double v) {
+    final old = n(current[code]);
+    return code != 'USD' && old > 0 && (v / old - 1).abs() > limit;
+  }
+
+  final suspicious = [
+    for (final e in rates.entries)
+      if (jump(e.key, n(e.value))) e.key
+  ];
+  final held = <String>[];
+  if (suspicious.isNotEmpty) {
+    final byProvider = <String, List<String>>{};
+    for (final code in suspicious) {
+      byProvider.putIfAbsent('${providers[code]}', () => []).add(code);
+    }
+    for (final group in byProvider.entries) {
+      Data? other;
+      try {
+        other = await fetchRates(
+            selection: group.key == 'currency-api' ? 'erapi' : 'api',
+            request: request);
+      } catch (e) {
+        logQuiet('fx cross-check', e);
+      }
+      for (final code in group.value) {
+        final second = n(other?['rates']?[code]);
+        if (!(second > 0 && (n(rates[code]) / second - 1).abs() < .03)) {
+          held.add(code);
+          rates.remove(code);
+        }
+      }
+    }
+  }
+  return {...result, 'rates': rates, 'held': held};
+}
+
+Future<void> cleanExports() async {
+  try {
+    final d = await getTemporaryDirectory();
+    await for (final f in d.list()) {
+      final name = f.uri.pathSegments.last;
+      if (f is File &&
+          RegExp(r'^(wallet-.*\.json|MyWallet_.*\.xlsx|wallet-damaged-.*\.txt)$')
+              .hasMatch(name)) {
+        await f.delete();
+      }
+    }
+  } catch (e) {
+    logQuiet('cleanExports', e);
+  }
+}
+
 Future<bool> exportJson(Wallet w) async {
   w.validate();
+  await cleanExports();
   final d = await getTemporaryDirectory();
   final f = File('${d.path}/wallet-$today.json');
   await f.writeAsString(
@@ -177,6 +404,7 @@ Future<bool> exportJson(Wallet w) async {
 }
 
 Future<bool> exportExcel(Wallet w) async {
+  await cleanExports();
   final d = await getTemporaryDirectory(),
       f = File('${d.path}/MyWallet_$today.xlsx');
   await f.writeAsBytes(WalletExcel.encode(w), flush: true);
@@ -186,8 +414,23 @@ Future<bool> exportExcel(Wallet w) async {
 
 Wallet importExcel(Uint8List bytes) => WalletExcel.decode(bytes);
 
+const maxImportBytes = 25 * 1024 * 1024;
+
+/// Decodes an import file. Heavy work: run it off the UI isolate.
+Wallet decodeImport(Uint8List bytes, String extension) {
+  if (bytes.length > maxImportBytes) {
+    throw const FormatException(
+        'الملف أكبر من 25 ميجابايت / File is larger than 25 MB');
+  }
+  return extension == 'xlsx'
+      ? importExcel(bytes)
+      : Wallet.decode(utf8.decode(bytes));
+}
+
 class Reminders {
   static final plugin = FlutterLocalNotificationsPlugin();
+  static bool _asked = false;
+  static const maxScheduled = 400;
   static Future<void> init() async {
     tzdata.initializeTimeZones();
     await plugin.initialize(const InitializationSettings(
@@ -195,11 +438,7 @@ class Reminders {
   }
 
   static Future<void> sync(Wallet w) async {
-    final android = plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    await android?.requestNotificationsPermission();
-    await plugin.cancelAll();
-    int i = 1;
+    final due = <MapEntry<Data, DateTime>>[];
     for (final t in w
         .list('tasks')
         .where((t) => n(t['d']) == 0 && validDate(t['due']))) {
@@ -207,16 +446,78 @@ class Reminders {
       final d =
           DateTime.tryParse('${t['due']}T${time.isEmpty ? '09:00' : time}:00');
       if (d == null || !d.isAfter(DateTime.now())) continue;
-      final target = tz.TZDateTime.from(d.toUtc(), tz.UTC);
+      due.add(MapEntry(t, d));
+    }
+    // Debts: a reminder at 9:00 two days before the due date (or on the due
+    // day itself when that is already closer).
+    final english = w.s['lang'] == 'en';
+    for (final d in w.list('debts')) {
+      // Installments: a reminder at 9:00 the day before each unpaid one.
+      if (d['arch'] != 1 && w.debtPlan(d) != null) {
+        final receivable = d['dir'] == 'out', total = w.debtPlan(d)!['n'];
+        var scheduled = 0;
+        for (final e in w.debtSchedule(d)) {
+          if (n(e['left']) <= 0.5 || scheduled >= 24) continue;
+          final day = DateTime.parse('${e['date']}');
+          final before = day.subtract(const Duration(days: 1)).add(const Duration(hours: 9)),
+              same = day.add(const Duration(hours: 9));
+          final at = before.isAfter(DateTime.now()) ? before : same;
+          if (!at.isAfter(DateTime.now())) continue;
+          scheduled++;
+          final amount = '${(n(e['left']) / 100).toStringAsFixed(2)} ${d['cur']}';
+          final first = n(e['i']) == 0;
+          due.add(MapEntry({
+            't': english
+                ? first
+                    ? '${d['who']}: ${receivable ? 'collection' : 'repayment'} starts on ${e['date']} — installment 1/$total: $amount'
+                    : '${d['who']}: installment ${n(e['i']).toInt() + 1}/$total ${receivable ? 'to collect' : 'to pay'} on ${e['date']} — $amount'
+                : first
+                    ? '${d['who']}: ${receivable ? 'بدء التحصيل' : 'بدء السداد'} في ${e['date']} — القسط 1/$total: $amount'
+                    : '${d['who']}: القسط ${n(e['i']).toInt() + 1}/$total ${receivable ? 'للتحصيل' : 'للسداد'} في ${e['date']} — $amount',
+            'ch': 'debt'
+          }, at));
+        }
+        continue;
+      }
+      if (d['arch'] == 1 || !validDate(d['due'])) continue;
+      if (n(d['amt']) - n(d['paid']) <= 0) continue;
+      final dueDay = DateTime.parse('${d['due']}');
+      final early = dueDay.subtract(const Duration(days: 2)).add(const Duration(hours: 9)),
+          sameDay = dueDay.add(const Duration(hours: 9));
+      final at = early.isAfter(DateTime.now()) ? early : sameDay;
+      if (!at.isAfter(DateTime.now())) continue;
+      final receivable = d['dir'] == 'out';
+      due.add(MapEntry({
+        't': english
+            ? '${d['who']}: ${receivable ? 'receivable' : 'payment'} due on ${d['due']}'
+            : '${d['who']}: ${receivable ? 'موعد استلام' : 'موعد سداد'} دين في ${d['due']}',
+        'ch': 'debt'
+      }, at));
+    }
+    due.sort((a, b) => a.value.compareTo(b.value));
+    if (due.isNotEmpty && !_asked) {
+      _asked = true;
+      final android = plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.requestNotificationsPermission();
+    }
+    await plugin.cancelAll();
+    var i = 1;
+    for (final e in due.take(maxScheduled)) {
       await plugin.zonedSchedule(
           i++,
           'MyWallet',
-          '${t['t']}',
-          target,
-          const NotificationDetails(
-              android: AndroidNotificationDetails(
-                  'wallet_tasks', 'المهام / Tasks',
-                  importance: Importance.high, priority: Priority.high)),
+          '${e.key['t']}',
+          tz.TZDateTime.from(e.value.toUtc(), tz.UTC),
+          e.key['ch'] == 'debt'
+              ? const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                      'wallet_debts', 'الديون / Debts',
+                      importance: Importance.high, priority: Priority.high))
+              : const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                      'wallet_tasks', 'المهام / Tasks',
+                      importance: Importance.high, priority: Priority.high)),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime);

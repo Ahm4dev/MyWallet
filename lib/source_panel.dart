@@ -276,7 +276,7 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
               5: t('5 دقائق', '5 min'),
               15: t('15 دقيقة', '15 min')
             },
-            .5),
+            5),
         note('يُستخدم السعر نفسه في الرئيسية وقيم الذهب والتحليل.',
             'The same quote is used for home, gold valuation and analysis.'),
         box([

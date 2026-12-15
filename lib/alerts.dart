@@ -1,4 +1,5 @@
 import 'engine.dart';
+import 'debt_plan.dart';
 
 extension WalletAlerts on Wallet {
   List<Data> alertList() {
@@ -118,6 +119,76 @@ extension WalletAlerts on Wallet {
               'Exchange rates have not been updated for over two days'),
           level: 'info',
           refresh: true);
+    }
+    // Debts due within two days, or overdue, that still have a balance.
+    for (final d in list('debts')) {
+      // Installments: the next one that is not fully paid.
+      final next = d['arch'] == 1 ? null : nextDebtInstallment(d);
+      if (next != null) {
+        final date = '${next['date']}',
+            days = DateTime.parse(date).difference(DateTime.parse(today)).inDays,
+            receivable = d['dir'] == 'out',
+            label = n(next['i']) == 0
+                ? '${tr(receivable ? 'بدء التحصيل' : 'بدء السداد', receivable ? 'Collection starts' : 'Repayment starts')} · ${tr('القسط', 'Installment')} 1/${debtPlan(d)!['n']}'
+                : '${tr('القسط', 'Installment')} ${n(next['i']).toInt() + 1}/${debtPlan(d)!['n']}',
+            amount = cash(n(next['left']), '${d['cur']}');
+        if (days < 0) {
+          add('dinstover:${d['id']}:${next['i']}', '⏰',
+              '${d['who']}: $label ${tr(receivable ? 'لم يُحصَّل' : 'لم يُسدَّد', receivable ? 'not collected' : 'not paid')} — $amount ($date)',
+              level: 'danger', screen: 'debt');
+        } else if (days <= 2) {
+          add('dinst:${d['id']}:${next['i']}', '📅',
+              '${d['who']}: $label ${days == 0 ? tr('اليوم', 'today') : days == 1 ? tr('غدًا', 'tomorrow') : tr('بعد يومين', 'in two days')} — $amount',
+              screen: 'debt');
+        }
+        continue;
+      }
+      if (d['arch'] == 1 || !validDate(d['due'])) continue;
+      final left = debtLeftAt(d, today);
+      if (left <= 0) continue;
+      final due = '${d['due']}',
+          days = DateTime.parse(due).difference(DateTime.parse(today)).inDays,
+          receivable = d['dir'] == 'out',
+          amount = cash(left, '${d['cur']}');
+      if (days < 0) {
+        add('dover:${d['id']}:$due', '⏰',
+            '${tr(receivable ? 'تجاوز موعد استلام' : 'تجاوز موعد سداد', receivable ? 'Overdue receivable' : 'Overdue payable')}: ${d['who']} — $amount ($due)',
+            level: 'danger', screen: 'debt');
+      } else if (days <= 2) {
+        add('dsoon:${d['id']}:$due', '⏳',
+            '${d['who']}: ${tr(receivable ? 'موعد استلام' : 'موعد سداد', receivable ? 'Receivable due' : 'Payment due')} ${days == 0 ? tr('اليوم', 'today') : days == 1 ? tr('غدًا', 'tomorrow') : tr('بعد يومين', 'in two days')} — $amount',
+            screen: 'debt');
+      }
+    }
+    // Prepaid schedules: an installment that could not be recorded, or a
+    // balance that will not cover the next installment.
+    for (final a in accounts.where((a) => a['type'] == 'pre' && a['arch'] != 1)) {
+      for (final p in rows(a['amortPlans'])) {
+        if (p['on'] != 1 && p['on'] != true) continue;
+        if (p['issue'] != null) {
+          add('pissue:${p['id']}:${p['issue']}', '⚠️',
+              '${a['name']}: ${p['issue'] == 'funds' ? tr('قسط استهلاك مستحق لم يُسجَّل لأن الرصيد لا يكفي', 'A due installment was not recorded: insufficient balance') : tr('جدول الاستهلاك يحتاج مراجعة', 'The recognition schedule needs review')}',
+              level: 'danger', screen: 'pe');
+          continue;
+        }
+        final months = n(p['months']).toInt();
+        for (var i = 0; i < months; i++) {
+          final date = planDate(p, i);
+          if (date.compareTo(today) <= 0 ||
+              (p['skip'] as List? ?? []).contains(i) ||
+              transactions.any(
+                  (t) => t['amortId'] == p['id'] && t['amortIndex'] == i)) {
+            continue;
+          }
+          final next = planAmount(p, i, a), have = balance(a);
+          if (have + 1e-6 < next) {
+            add('plow:${p['id']}:$date', '🗓️',
+                '${a['name']}: ${tr('الرصيد', 'balance')} ${cash(have, '${a['cur']}')} ${tr('لا يغطي القسط القادم', 'does not cover the next installment')} ${cash(next, '${a['cur']}')} ($date)',
+                screen: 'pe');
+          }
+          break;
+        }
+      }
     }
     for (final notice in list('nf')) {
       add('nf:${notice['id']}', '${notice['ic'] ?? '🔔'}',

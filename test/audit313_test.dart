@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -47,8 +48,8 @@ void main() {
     }
     for (final e in {
       'MaterialIcons':
-          '../toolchain/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-      'Noto Color Emoji': '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf'
+          materialIconsPath,
+      'Noto Color Emoji': emojiFontPath
     }.entries) {
       final loader = FontLoader(e.key)
         ..addFont(Future.value(
@@ -71,14 +72,14 @@ void main() {
         final domains = english
             ? [
                 'Prepaid and accrued',
-                'Debts and rights',
+                'Receivables & payables',
                 'Balance adjustments',
                 'Recurring transactions',
                 'Tasks and notes'
               ]
             : [
                 'المقدم والمستحق',
-                'الديون والحقوق',
+                'الحقوق والالتزامات',
                 'تسويات الأرصدة',
                 'الحركات المتكررة',
                 'المهام والملاحظات'
@@ -121,7 +122,7 @@ void main() {
                     find.byKey(const Key('settings-frame'))),
                 img = await boundary.toImage(pixelRatio: 1),
                 data = await img.toByteData(format: ui.ImageByteFormat.png);
-            File('../inspection/audit313/settings-${dark ? 'dark' : 'light'}.png')
+            File('$inspectionDir/audit313/settings-${dark ? 'dark' : 'light'}.png')
                 .writeAsBytesSync(data!.buffer.asUint8List());
             img.dispose();
           });

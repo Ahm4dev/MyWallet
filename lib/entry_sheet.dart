@@ -952,6 +952,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
                                     }),
                                 onKey: numberKey,
                                 onDone: finishNumber,
+                                value: fields[activeNumber]?.text,
                                 english: widget.english)
                         ], EntryMetrics(context).inset))))));
   }

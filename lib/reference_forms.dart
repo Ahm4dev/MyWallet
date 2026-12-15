@@ -459,14 +459,26 @@ class _InlineAppearanceState extends State<InlineAccountAppearance> {
 }
 
 List<Widget> pairEntryFields(List<Data> spec, List<Widget> children) {
+  // A field the form hid for the current choice is an empty SizedBox.
+  bool hidden(int i) =>
+      i >= 0 &&
+      i < children.length &&
+      children[i] is SizedBox &&
+      (children[i] as SizedBox).child == null &&
+      (children[i] as SizedBox).width == 0 &&
+      (children[i] as SizedBox).height == 0;
   final debt = spec.any((f) => f['k'] == 'who'),
       dates = debt ? ['due'] : ['date', 'due', 'next'];
-  final date = spec.indexWhere((f) => dates.contains(f['k'])),
-      note = spec.indexWhere((f) => f['k'] == 'note' && f['multiline'] != true);
+  var date = spec.indexWhere((f) => dates.contains(f['k']));
+  if (hidden(date)) date = -1;
+  final note = spec.indexWhere((f) => f['k'] == 'note' && f['multiline'] != true);
   final advanced = [
     for (var i = 0; i < spec.length; i++)
-      if (debt && ['date', 'unlinked', 'factor'].contains(spec[i]['k'])) i
+      if (debt &&
+          ['date', 'unlinked', 'factor', 'first'].contains(spec[i]['k']))
+        i
   ];
+  final shownAdvanced = advanced.where((i) => !hidden(i)).toList();
   return [
     for (var i = 0; i < children.length; i++)
       if (!advanced.contains(i))
@@ -478,12 +490,12 @@ List<Widget> pairEntryFields(List<Data> spec, List<Widget> children) {
           ])
         else if (!(i == note && date >= 0))
           children[i],
-    if (advanced.isNotEmpty)
+    if (shownAdvanced.isNotEmpty)
       ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: const DisplayText('تفاصيل إضافية',
               style: TextStyle(fontSize: 12)),
-          children: [for (final i in advanced) children[i]])
+          children: [for (final i in shownAdvanced) children[i]])
   ];
 }
 

@@ -1,4 +1,5 @@
 import 'package:mywallet_flutter/reference_forms.dart';
+import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -93,7 +94,7 @@ void main() {
               find.byKey(const Key('frame'))),
           image = await boundary.toImage(pixelRatio: 1),
           data = await image.toByteData(format: ui.ImageByteFormat.png);
-      File('../inspection/parity/native-editor.png')
+      File('$inspectionDir/parity/native-editor.png')
           .writeAsBytesSync(data!.buffer.asUint8List());
       image.dispose();
     });

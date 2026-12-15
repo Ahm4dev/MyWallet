@@ -3,11 +3,73 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.view.WindowManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.speech.tts.TextToSpeech
+import android.util.Base64
+import java.security.KeyStore
+import java.security.SecureRandom
 import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 class MainActivity: FlutterFragmentActivity() {
+    private var folderResult: MethodChannel.Result? = null
+    /** Lets the user choose a folder for automatic backups and keeps write access to it. */
+    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val pending = folderResult
+        folderResult = null
+        if (uri == null) { pending?.success(null); return@registerForActivityResult }
+        try {
+            contentResolver.takePersistableUriPermission(uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            pending?.success(mapOf("uri" to uri.toString(), "name" to folderName(uri)))
+        } catch (e: Exception) { pending?.error("FOLDER", e.toString(), null) }
+    }
+
+    private fun folderName(tree: Uri): String {
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        contentResolver.query(doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) return it.getString(0) ?: id
+        }
+        return id.substringAfterLast(':').ifEmpty { id }
+    }
+
+    private fun canWrite(tree: Uri) = contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
+
+    /** Writes one backup file into the chosen folder, then keeps only the newest [keep] automatic backups. */
+    private fun writeBackup(tree: Uri, name: String, bytes: ByteArray, keep: Int) {
+        if (!canWrite(tree)) throw IllegalStateException("NO_ACCESS")
+        val treeId = DocumentsContract.getTreeDocumentId(tree)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+        val file = DocumentsContract.createDocument(contentResolver, parent, "application/json", name)
+            ?: throw IllegalStateException("CREATE_FAILED")
+        contentResolver.openOutputStream(file, "w")?.use { it.write(bytes) } ?: throw IllegalStateException("WRITE_FAILED")
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
+        val autos = mutableListOf<Pair<String, String>>()
+        contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+            while (it.moveToNext()) {
+                val display = it.getString(1) ?: continue
+                if (display.startsWith("MyWallet-auto-") && display.endsWith(".json")) autos.add(Pair(it.getString(0), display))
+            }
+        }
+        autos.sortByDescending { it.second }
+        for (old in autos.drop(maxOf(1, keep))) {
+            try { DocumentsContract.deleteDocument(contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, old.first)) }
+            catch (_: Exception) {}
+        }
+    }
     private var speaker: TextToSpeech? = null
     private var pendingSpeech: Pair<String, String>? = null
     private var speechReady = false
@@ -16,6 +78,42 @@ class MainActivity: FlutterFragmentActivity() {
         engine.language = Locale.forLanguageTag(language)
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wallet-answer")
     }
+
+    /** Keystore-held AES key that wraps the wallet data key. It never leaves the Keystore. */
+    private fun masterKey(): SecretKey {
+        val alias = "mywallet_master_v1"
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build())
+        return generator.generateKey()
+    }
+
+    /** 32-byte data key, stored only in wrapped (encrypted) form. Never regenerated once created. */
+    @Synchronized
+    private fun walletKey(): ByteArray {
+        val prefs = getSharedPreferences("mywallet_keys", Context.MODE_PRIVATE)
+        val master = masterKey()
+        val stored = prefs.getString("dataKey", null)
+        if (stored != null) {
+            val raw = Base64.decode(stored, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, master, GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+            return cipher.doFinal(raw.copyOfRange(12, raw.size))
+        }
+        val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, master)
+        val wrapped = cipher.iv + cipher.doFinal(key)
+        if (!prefs.edit().putString("dataKey", Base64.encodeToString(wrapped, Base64.NO_WRAP)).commit())
+            throw IllegalStateException("Unable to store the wallet key")
+        return key
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mywallet/platform").setMethodCallHandler { call, result ->
@@ -24,6 +122,35 @@ class MainActivity: FlutterFragmentActivity() {
                     if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     result.success(null)
+                }
+                "pickBackupFolder" -> {
+                    folderResult?.success(null)
+                    folderResult = result
+                    try { folderPicker.launch(null) }
+                    catch (e: Exception) { folderResult = null; result.error("FOLDER", e.toString(), null) }
+                }
+                "backupFolderOk" -> {
+                    try { result.success(canWrite(Uri.parse(call.argument<String>("uri") ?: ""))) }
+                    catch (e: Exception) { result.success(false) }
+                }
+                "writeBackup" -> {
+                    val uri = call.argument<String>("uri") ?: ""
+                    val name = call.argument<String>("name") ?: "MyWallet-auto.json"
+                    val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                    val keep = call.argument<Int>("keep") ?: 5
+                    val main = Handler(Looper.getMainLooper())
+                    Thread {
+                        try {
+                            writeBackup(Uri.parse(uri), name, bytes, keep)
+                            main.post { result.success(true) }
+                        } catch (e: Exception) {
+                            main.post { result.error("BACKUP", e.message ?: e.toString(), null) }
+                        }
+                    }.start()
+                }
+                "walletKey" -> {
+                    try { result.success(walletKey()) }
+                    catch (e: Exception) { result.error("KEY", e.toString(), null) }
                 }
                 "speak" -> {
                     val text = call.argument<String>("text") ?: ""
@@ -34,6 +161,7 @@ class MainActivity: FlutterFragmentActivity() {
                         if (speaker == null) speaker = TextToSpeech(this) { status ->
                             speechReady = status == TextToSpeech.SUCCESS
                             if (speechReady) pendingSpeech?.let { speak(it.first, it.second) }
+                            else { speaker?.shutdown(); speaker = null }
                             pendingSpeech = null
                         }
                     }
