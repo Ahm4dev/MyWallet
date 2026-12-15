@@ -1948,15 +1948,7 @@ class _HomeState extends State<WalletHome> {
       dynamic payments,
       dynamic net,
       dynamic closing,
-      double adjustment = 0,
-      double carriedIn = 0,
-      double deferred = 0}) {
-    final shifted = [
-      if (carriedIn > 0)
-        '${tr('يشمل إيرادًا من الشهر السابق', 'Includes income from the previous month')}: ${money(carriedIn)}',
-      if (deferred > 0)
-        '${tr('إيراد يُحتسب في الشهر التالي', 'Income counted next month')}: ${money(deferred)}',
-    ];
+      double adjustment = 0}) {
     final cur = ledger?['cur'] as String?,
         monthly = txOptions['period'] == null || txOptions['period'] == 'm';
     return ReferenceCard(
@@ -1981,9 +1973,7 @@ class _HomeState extends State<WalletHome> {
                               }[txOptions['period']] ??
                               tr('فترة مخصصة', 'Custom range'))),
           heroAmount(
-              net is num && net.isFinite
-                  ? '${net > 0 ? '+' : ''}${money(net, cur)}'
-                  : money(null),
+              net is num && net.isFinite ? money(net, cur) : money(null),
               negative: net is num && net < 0),
           if (!monthly)
             Padding(
@@ -2043,11 +2033,8 @@ class _HomeState extends State<WalletHome> {
                   : tr('رصيد الحساب آخر الفترة', 'Closing account balance'),
               money(closing, cur),
               note: ledger == null
-                  ? [
-                      tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب',
-                          'Net = income − expenses; distinct from account balance'),
-                      ...shifted
-                    ].join('\n')
+                  ? tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب',
+                      'Net = income − expenses; distinct from account balance')
                   : adjustment != 0 && !adjustOnly
                       ? '${tr('تسويات النتائج', 'Filtered adjustments')}: ${money(adjustment, cur)}'
                       : null)
@@ -3789,19 +3776,14 @@ class _HomeState extends State<WalletHome> {
     final recognized = wideFrom == from
         ? list
         : w.filteredTransactions(wideFrom, to, options: listOptions);
-    double income = 0, expense = 0, carriedIn = 0, deferred = 0;
+    double income = 0, expense = 0;
     bool invalid = false;
     for (final t in recognized) {
       if (t['type'] != 'in' || adj(t)) continue;
-      final at = w.incomeDate(t), dated = '${t['date']}';
+      final at = w.incomeDate(t);
+      if (at.compareTo(from) < 0 || at.compareTo(to) > 0) continue;
       try {
-        final v = w.txBase(t);
-        if (at.compareTo(from) >= 0 && at.compareTo(to) <= 0) {
-          income += v;
-          if (dated.compareTo(from) < 0) carriedIn += v;
-        } else if (dated.compareTo(from) >= 0 && dated.compareTo(to) <= 0) {
-          deferred += v;
-        }
+        income += w.txBase(t);
       } catch (_) {
         invalid = true;
       }
@@ -3872,9 +3854,7 @@ class _HomeState extends State<WalletHome> {
               ? (q['invalid'] == true ? null : n(q['i']) - n(q['o']))
               : ledgerNet,
           closing: ledger == null ? cash['close'] : ledgerRow?['close'] ?? 0,
-          adjustment: ledgerAdjustment,
-          carriedIn: ledger == null ? carriedIn : 0,
-          deferred: ledger == null ? deferred : 0),
+          adjustment: ledgerAdjustment),
       const SizedBox(height: 10),
       ReferenceSegments(
           labels: [

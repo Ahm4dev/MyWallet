@@ -41,9 +41,9 @@ void main() {
         .replaceAll(RegExp('[\u2066-\u2069]'), '');
     // Income = 500 (Nov, counted Dec) + 100; the 300 dated Dec goes to January.
     expect(all(), contains('600'));
-    expect(all(), contains('+560'));
-    expect(all(), contains('500'));
-    expect(all(), contains('300'));
+    expect(all(), contains('560'));
+    expect(all(), isNot(contains('+560')));
+    expect(all(), isNot(contains('الشهر التالي')));
     final report = w.query('2026-12-01', '2026-12-31');
     expect(report['i'], 60000);
     expect(report['o'], 4000);
