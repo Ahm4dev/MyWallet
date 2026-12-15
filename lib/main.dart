@@ -1944,8 +1944,9 @@ class _HomeState extends State<WalletHome> {
   // Shared pieces of the green hero cards so the budget and account pages
   // follow the home card: small header row, large amount, translucent tiles
   // and thin-divider rows.
-  Widget heroHeader(String label, [String? trailing]) => SizedBox(
-      height: 28,
+  Widget heroHeader(String label, [String? trailing, Widget? action]) =>
+      SizedBox(
+      height: 38,
       child: Row(children: [
         Expanded(
             child: DisplayText(label,
@@ -1956,8 +1957,134 @@ class _HomeState extends State<WalletHome> {
         if (trailing != null)
           DisplayText(trailing,
               style: TextStyle(
-                  fontSize: 12, color: Colors.white.withOpacity(.85)))
+                  fontSize: 12, color: Colors.white.withOpacity(.85))),
+        if (action != null) action
       ]));
+
+  /// The months offered by the budget and reports pages: this month and the
+  /// three before it.
+  List<String> recentMonths() => [
+        for (var i = 0; i < 4; i++) addMonths('$monthNow-01', -i).substring(0, 7)
+      ];
+
+  /// Month pill shown at the top of the green card of the budget and
+  /// reports pages; tapping it opens [pickRecentMonth].
+  Widget heroMonthChip({String? label}) => Material(
+      key: const Key('hero-month-chip'),
+      color: Colors.white.withOpacity(.18),
+      shape: StadiumBorder(
+          side: BorderSide(color: Colors.white.withOpacity(.28))),
+      child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: pickRecentMonth,
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 36),
+              child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 11, end: 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.calendar_month_outlined,
+                        size: 14, color: Colors.white),
+                    const SizedBox(width: 5),
+                    DisplayText(label ?? monthLabel(month),
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white)),
+                    const Icon(Icons.expand_more_rounded,
+                        size: 18, color: Colors.white)
+                  ])))));
+
+  Future<void> pickRecentMonth() async {
+    final picked = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) {
+          final c = ReferencePalette.of(ctx), months = recentMonths();
+          Widget tile(String m) {
+            final selected = m == month &&
+                (tab != 4 || (reportOptions['period'] ?? 'm') == 'm');
+            final d = DateTime.parse('$m-01');
+            return Material(
+                key: ValueKey('recent-month-$m'),
+                color: selected ? c.primary : c.panel,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: selected ? c.primary : c.border)),
+                child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.pop(ctx, m),
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 12, horizontal: 12),
+                        child: Column(children: [
+                          DisplayText(
+                              DateFormat('MMMM', en ? 'en' : 'ar').format(d),
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: selected ? Colors.white : c.text)),
+                          DisplayText(
+                              m == monthNow
+                                  ? tr('الشهر الحالي', 'This month')
+                                  : '${d.year}',
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: selected
+                                      ? Colors.white.withOpacity(.85)
+                                      : c.muted))
+                        ]))));
+          }
+
+          return SafeArea(
+              top: false,
+              child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DisplayText(tr('اختر الشهر', 'Choose month'),
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        DisplayText(
+                            tr('الشهر الحالي والأشهر الثلاثة السابقة',
+                                'This month and the three before it'),
+                            style: TextStyle(fontSize: 12, color: c.muted)),
+                        const SizedBox(height: 12),
+                        for (var r = 0; r < 2; r++) ...[
+                          if (r > 0) const SizedBox(height: 8),
+                          Row(children: [
+                            Expanded(child: tile(months[r * 2])),
+                            const SizedBox(width: 8),
+                            Expanded(child: tile(months[r * 2 + 1]))
+                          ])
+                        ]
+                      ])));
+        });
+    if (picked == null || !mounted) return;
+    refreshView(() {
+      month = picked;
+      if (tab == 4) {
+        reportOptions['period'] = 'm';
+        reportOptions.remove('from');
+        reportOptions.remove('to');
+      }
+    });
+  }
+
+  /// Label of the reports period on the month pill.
+  String reportPeriodLabel() {
+    final period = '${reportOptions['period'] ?? 'm'}';
+    return {
+          '3m': tr('آخر 3 أشهر', 'Last 3 months'),
+          '6m': tr('آخر 6 أشهر', 'Last 6 months'),
+          'y': '${tr('سنة', 'Year')} ${month.substring(0, 4)}',
+          'all': tr('كل الفترة', 'All time'),
+          'c': tr('فترة مخصصة', 'Custom range')
+        }[period] ??
+        monthLabel(month);
+  }
 
   Widget heroAmount(String text, {bool negative = false, Key? key}) => Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 8),
@@ -5819,8 +5946,6 @@ class _HomeState extends State<WalletHome> {
                   fontSize: 13, fontWeight: FontWeight.w800, color: color))
         ]));
     return [
-      monthPicker(),
-      if (items.isNotEmpty)
         ReferenceCard(
             key: const Key('budget-hero'),
             hero: true,
@@ -5829,7 +5954,7 @@ class _HomeState extends State<WalletHome> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   heroHeader(tr('المتبقي من الموازنة', 'Budget remaining'),
-                      monthLabel(month)),
+                      null, heroMonthChip()),
                   heroAmount(money(total['remaining']),
                       negative: n(total['remaining']) < 0),
                   heroProgress(
@@ -6360,7 +6485,6 @@ class _HomeState extends State<WalletHome> {
     }
 
     final result = <Widget>[
-      monthPicker(),
       if (reportFiltersOpen) reportFilterCard(),
       ReferenceSegments(
           labels: [
@@ -6405,13 +6529,10 @@ class _HomeState extends State<WalletHome> {
           hero: true,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            DisplayText(
-                tr('صافي الفترة (إيرادات − مصروفات)',
-                    'Period net (income − expenses)'),
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white70)),
+            heroHeader(
+                tr('صافي الفترة', 'Period net'),
+                null,
+                heroMonthChip(label: reportPeriodLabel())),
             ReferenceMoneyText(money(net),
                 style:
                     const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
@@ -6850,11 +6971,8 @@ class _HomeState extends State<WalletHome> {
           hero: true,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            DisplayText(tr('صافي التدفقات النقدية', 'Net cash flow'),
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white70)),
+            heroHeader(tr('صافي التدفقات النقدية', 'Net cash flow'), null,
+                heroMonthChip(label: reportPeriodLabel())),
             ReferenceMoneyText(
                 money(cash['invalid'] == true
                     ? null
@@ -6953,26 +7071,10 @@ class _HomeState extends State<WalletHome> {
           hero: true,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Expanded(
-                  child: DisplayText(tr('صافي الأصول', 'Net assets'),
-                      style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white70))),
-              Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(.22),
-                      borderRadius: BorderRadius.circular(99)),
-                  child: DisplayText(
-                      DateFormat('dd/MM/yyyy').format(DateTime.parse(to)),
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white)))
-            ]),
+            heroHeader(
+                tr('صافي الأصول', 'Net assets'),
+                null,
+                heroMonthChip(label: reportPeriodLabel())),
             ReferenceMoneyText(money(v('net')),
                 style: const TextStyle(
                     fontSize: 28,
@@ -6980,7 +7082,8 @@ class _HomeState extends State<WalletHome> {
                     fontWeight: FontWeight.w800,
                     color: Colors.white)),
             const SizedBox(height: 6),
-            DisplayText(tr('الأصول − الالتزامات', 'Assets − liabilities'),
+            DisplayText(
+                '${tr('الأصول − الالتزامات', 'Assets − liabilities')} · ${tr('في', 'at')} ${DateFormat('dd/MM/yyyy').format(DateTime.parse(to))}',
                 style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w400,

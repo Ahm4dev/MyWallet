@@ -16,7 +16,7 @@ import 'excel_wallet.dart';
 import 'entry_rules.dart';
 
 /// Single source for the version shown in the app and written to backups.
-const appVersion = '3.0.41';
+const appVersion = '3.0.42';
 
 /// Logs an error that is intentionally not shown to the user.
 void logQuiet(String where, Object error) {
