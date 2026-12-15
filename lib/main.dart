@@ -1878,11 +1878,9 @@ class _HomeState extends State<WalletHome> {
     ];
   }
 
-  Widget transactionPeriodBar() {
-    if (txOptions['period'] == null || txOptions['period'] == 'm')
-      return monthPicker();
-    final colors = ReferencePalette.of(context),
-        range = selectedRange(report: false);
+  /// Range text of a non-month transactions period, e.g. "1 Dec → 12 Dec".
+  String transactionRangeLabel() {
+    final range = selectedRange(report: false);
     String date(String value) {
       if (value.startsWith('0001') || value.startsWith('9999')) return '…';
       final d = DateTime.parse(value);
@@ -1895,30 +1893,113 @@ class _HomeState extends State<WalletHome> {
           : formatted;
     }
 
-    final label = txOptions['period'] == 'all'
+    return txOptions['period'] == 'all'
         ? tr('كل الفترات', 'All dates')
         : '${date('${range['from']}')} → ${date('${range['to']}')}';
-    return Container(
-        key: const ValueKey('transaction-period-range'),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
-        decoration: BoxDecoration(
-            color: colors.primarySoft, borderRadius: BorderRadius.circular(12)),
-        child: Row(children: [
-          Expanded(
-              child: DisplayText('📅 $label',
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: colors.primary))),
-          const SizedBox(width: 8),
-          ReferenceButton(
-              key: const ValueKey('transaction-current-month'),
-              minHeight: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              onPressed: () => removeTransactionFilter('period'),
-              child: DisplayText(tr('الشهر الحالي', 'Current month'),
-                  style: TextStyle(fontSize: 12, color: colors.primary)))
+  }
+
+  /// Green card at the top of the transactions page, in the same layout as
+  /// the home, budget, reports and account cards.
+  Widget transactionHero(
+      {Data? ledger,
+      bool adjustOnly = false,
+      dynamic opening,
+      dynamic receipts,
+      dynamic payments,
+      dynamic net,
+      dynamic closing,
+      double adjustment = 0}) {
+    final cur = ledger?['cur'] as String?,
+        monthly = txOptions['period'] == null || txOptions['period'] == 'm';
+    return ReferenceCard(
+        key: const Key('transactions-hero'),
+        hero: true,
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          heroHeader(
+              ledger == null
+                  ? tr('صافي النتائج', 'Net result')
+                  : '${ledger['name']} · ${tr('صافي الحركة', 'Net change')}',
+              null,
+              heroMonthChip(
+                  label: monthly
+                      ? null
+                      : txOptions['period'] == 'all'
+                          ? tr('كل الفترات', 'All dates')
+                          : {
+                                '7': tr('آخر 7 أيام', 'Last 7 days'),
+                                '30': tr('آخر 30 يومًا', 'Last 30 days'),
+                                'y': '${tr('سنة', 'Year')} ${month.substring(0, 4)}'
+                              }[txOptions['period']] ??
+                              tr('فترة مخصصة', 'Custom range'))),
+          heroAmount(
+              net is num && net.isFinite
+                  ? '${net > 0 ? '+' : ''}${money(net, cur)}'
+                  : money(null),
+              negative: net is num && net < 0),
+          if (!monthly)
+            Padding(
+                key: const ValueKey('transaction-period-range'),
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(children: [
+                  Expanded(
+                      child: DisplayText('📅 ${transactionRangeLabel()}',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white.withOpacity(.9)))),
+                  const SizedBox(width: 8),
+                  Material(
+                      key: const ValueKey('transaction-current-month'),
+                      color: Colors.white,
+                      shape: const StadiumBorder(),
+                      child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: () => removeTransactionFilter('period'),
+                          child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 7),
+                              child: DisplayText(
+                                  tr('الشهر الحالي', 'Current month'),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: ReferencePalette.of(context)
+                                          .primary)))))
+                ])),
+          heroTiles([
+            [
+              tr('أول الفترة', 'Opening'),
+              money(opening, cur)
+            ],
+            [
+              ledger == null
+                  ? tr('الإيرادات', 'Income')
+                  : adjustOnly
+                      ? tr('تسويات بالزيادة', 'Upward adj.')
+                      : tr('المقبوضات', 'Receipts'),
+              money(receipts, cur)
+            ],
+            [
+              ledger == null
+                  ? tr('المصروفات', 'Expenses')
+                  : adjustOnly
+                      ? tr('تسويات بالنقص', 'Downward adj.')
+                      : tr('المدفوعات', 'Payments'),
+              money(payments, cur)
+            ]
+          ]),
+          heroRow(
+              ledger == null
+                  ? tr('السيولة آخر الفترة', 'Closing liquidity')
+                  : tr('رصيد الحساب آخر الفترة', 'Closing account balance'),
+              money(closing, cur),
+              note: ledger == null
+                  ? tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب',
+                      'Net = income − expenses; distinct from account balance')
+                  : adjustment != 0 && !adjustOnly
+                      ? '${tr('تسويات النتائج', 'Filtered adjustments')}: ${money(adjustment, cur)}'
+                      : null)
         ]));
   }
 
@@ -2002,7 +2083,11 @@ class _HomeState extends State<WalletHome> {
           final c = ReferencePalette.of(ctx), months = recentMonths();
           Widget tile(String m) {
             final selected = m == month &&
-                (tab != 4 || (reportOptions['period'] ?? 'm') == 'm');
+                (tab == 4
+                    ? (reportOptions['period'] ?? 'm') == 'm'
+                    : tab == 1
+                        ? (txOptions['period'] ?? 'm') == 'm'
+                        : true);
             final d = DateTime.parse('$m-01');
             return Material(
                 key: ValueKey('recent-month-$m'),
@@ -2070,6 +2155,12 @@ class _HomeState extends State<WalletHome> {
         reportOptions.remove('from');
         reportOptions.remove('to');
       }
+      if (tab == 1) {
+        txFilterRevision++;
+        txOptions['period'] = 'm';
+        txOptions.remove('from');
+        txOptions.remove('to');
+      }
     });
   }
 
@@ -2086,8 +2177,10 @@ class _HomeState extends State<WalletHome> {
         monthLabel(month);
   }
 
-  Widget heroAmount(String text, {bool negative = false, Key? key}) => Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 8),
+  Widget heroAmount(String text,
+          {bool negative = false, Key? key, double bottom = 8}) =>
+      Padding(
+      padding: EdgeInsets.only(top: 2, bottom: bottom),
       child: ReferenceMoneyText(text,
           key: key,
           style: TextStyle(
@@ -2336,13 +2429,8 @@ class _HomeState extends State<WalletHome> {
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
             primary: false,
-            toolbarHeight: detail != null
-                ? 64
-                : tab == 0
-                    ? 64
-                    : tab == 2 && detail == null
-                        ? 51
-                        : 60,
+            // One height on every tab so the green card starts at the same y.
+            toolbarHeight: 64,
             titleSpacing: 12,
             title: DisplayText(
                 detail == null
@@ -2522,7 +2610,7 @@ class _HomeState extends State<WalletHome> {
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SizedBox(
-                height: 28,
+                height: 38,
                 child: Row(children: [
                   Expanded(
                       child: Row(children: [
@@ -3689,64 +3777,22 @@ class _HomeState extends State<WalletHome> {
             .toList()
         : <Data>[];
     return [
-      transactionPeriodBar(),
+      transactionHero(
+          ledger: ledger,
+          adjustOnly: adjustOnly,
+          opening: ledger == null ? cash['open'] : ledgerRow?['open'] ?? 0,
+          receipts: ledger == null
+              ? (q['invalid'] == true ? null : q['i'])
+              : receipts,
+          payments: ledger == null
+              ? (q['invalid'] == true ? null : q['o'])
+              : payments,
+          net: ledger == null
+              ? (q['invalid'] == true ? null : n(q['i']) - n(q['o']))
+              : ledgerNet,
+          closing: ledger == null ? cash['close'] : ledgerRow?['close'] ?? 0,
+          adjustment: ledgerAdjustment),
       if (txFiltersOpen) transactionFilterCard(),
-      Row(children: [
-        Expanded(
-            child: smallMetric(
-                ledger == null
-                    ? tr('رصيد السيولة أول الفترة', 'Opening liquidity')
-                    : tr('رصيد الحساب أول الفترة', 'Opening account balance'),
-                money(ledger == null ? cash['open'] : ledgerRow?['open'] ?? 0,
-                    ledger?['cur']))),
-        const SizedBox(width: 8),
-        Expanded(
-            child: smallMetric(
-                ledger == null
-                    ? tr('إيرادات النتائج', 'Result income')
-                    : adjustOnly
-                        ? tr('تسويات بالزيادة', 'Upward adjustments')
-                        : tr('مقبوضات النتائج', 'Filtered receipts'),
-                money(
-                    ledger == null
-                        ? (q['invalid'] == true ? null : q['i'])
-                        : receipts,
-                    ledger?['cur']),
-                color: ReferencePalette.of(context).income))
-      ]),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(
-            child: smallMetric(
-                ledger == null
-                    ? tr('مصروفات النتائج', 'Result expense')
-                    : adjustOnly
-                        ? tr('تسويات بالنقص', 'Downward adjustments')
-                        : tr('مدفوعات النتائج', 'Filtered payments'),
-                money(
-                    ledger == null
-                        ? (q['invalid'] == true ? null : q['o'])
-                        : payments,
-                    ledger?['cur']),
-                color: ReferencePalette.of(context).expense)),
-        const SizedBox(width: 8),
-        Expanded(
-            child: smallMetric(
-                tr('صافي النتائج', 'Net result'),
-                money(
-                    ledger == null
-                        ? (q['invalid'] == true ? null : n(q['i']) - n(q['o']))
-                        : ledgerNet,
-                    ledger?['cur']),
-                tinted: true))
-      ]),
-      const SizedBox(height: 4),
-      DisplayText(
-          ledger == null
-              ? '${tr('السيولة آخر الفترة', 'Closing liquidity')}: ${money(cash['close'])} · ${tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب', 'Net = income − expenses; distinct from account balance')}'
-              : '${tr('رصيد الحساب آخر الفترة', 'Closing account balance')}: ${money(ledgerRow?['close'] ?? 0, ledger['cur'])}${ledgerAdjustment != 0 && !adjustOnly ? ' · ${tr('تسويات النتائج', 'Filtered adjustments')}: ${money(ledgerAdjustment, ledger['cur'])}' : ''}',
-          style: TextStyle(
-              fontSize: 12, color: ReferencePalette.of(context).muted)),
       const SizedBox(height: 10),
       ReferenceSegments(
           labels: [
@@ -4046,17 +4092,13 @@ class _HomeState extends State<WalletHome> {
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            DisplayText(
-                tr(
-                    allSavings
-                        ? 'المبالغ المجنبة للادخار'
-                        : 'إجمالي النقدية والبنوك',
-                    allSavings ? 'Reserved savings' : 'Cash and bank accounts'),
-                style: const TextStyle(fontSize: 12, color: Colors.white70)),
-            ReferenceMoneyText(
-                allSavings ? money(reserve) : safeMoney(w.available),
-                style: const TextStyle(
-                    fontSize: 28, height: 1.25, fontWeight: FontWeight.w800)),
+            heroHeader(tr(
+                allSavings
+                    ? 'المبالغ المجنبة للادخار'
+                    : 'إجمالي النقدية والبنوك',
+                allSavings ? 'Reserved savings' : 'Cash and bank accounts')),
+            heroAmount(allSavings ? money(reserve) : safeMoney(w.available),
+                bottom: 0),
             if (mixed)
               heroTotal(tr('المبالغ المجنبة للادخار', 'Reserved savings'),
                   money(reserve)),
@@ -6484,9 +6526,8 @@ class _HomeState extends State<WalletHome> {
       ]);
     }
 
-    final result = <Widget>[
-      if (reportFiltersOpen) reportFilterCard(),
-      ReferenceSegments(
+    // Report tabs sit under the green card, like the other pages.
+    final reportTabs = ReferenceSegments(
           labels: [
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const ReferenceReportIcon(0),
@@ -6511,9 +6552,9 @@ class _HomeState extends State<WalletHome> {
             ])
           ],
           selected: reportTab,
-          onChanged: (i) => refreshView(() => reportTab = i)),
-      const SizedBox(height: 10)
-    ];
+          onChanged: (i) => refreshView(() => reportTab = i));
+    final result = <Widget>[];
+    const heroAt = 0;
     if (reportTab == 0) {
       final daily = Map<String, dynamic>.from(q['d']),
           days = daily.entries.where((e) => n(e.value['o']) > 0).toList()
@@ -6527,15 +6568,14 @@ class _HomeState extends State<WalletHome> {
           spendingDays = days.length;
       result.add(ReferenceCard(
           hero: true,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             heroHeader(
                 tr('صافي الفترة', 'Period net'),
                 null,
                 heroMonthChip(label: reportPeriodLabel())),
-            ReferenceMoneyText(money(net),
-                style:
-                    const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)),
+            heroAmount(money(net), negative: (net ?? 0) < 0, bottom: 0),
             DisplayText(
                 '${tr('نسبة فائض الإيرادات', 'Income surplus ratio')} ${percent(ratio)}',
                 style: const TextStyle(fontSize: 12)),
@@ -6969,20 +7009,18 @@ class _HomeState extends State<WalletHome> {
     } else if (reportTab == 1) {
       result.add(ReferenceCard(
           hero: true,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             heroHeader(tr('صافي التدفقات النقدية', 'Net cash flow'), null,
                 heroMonthChip(label: reportPeriodLabel())),
-            ReferenceMoneyText(
+            heroAmount(
                 money(cash['invalid'] == true
                     ? null
                     : n(cash['in']) - n(cash['out'])),
-                style: const TextStyle(
-                    fontSize: 28,
-                    height: 1.25,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white)),
-            const SizedBox(height: 6),
+                negative: cash['invalid'] != true &&
+                    n(cash['in']) - n(cash['out']) < 0,
+                bottom: 0),
             DisplayText(tr('المقبوضات − المدفوعات', 'Receipts − payments'),
                 style: const TextStyle(
                     fontSize: 12,
@@ -7069,19 +7107,15 @@ class _HomeState extends State<WalletHome> {
       dynamic v(String key) => invalid ? null : wealth[key];
       result.add(ReferenceCard(
           hero: true,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             heroHeader(
                 tr('صافي الأصول', 'Net assets'),
                 null,
                 heroMonthChip(label: reportPeriodLabel())),
-            ReferenceMoneyText(money(v('net')),
-                style: const TextStyle(
-                    fontSize: 28,
-                    height: 1.25,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white)),
-            const SizedBox(height: 6),
+            heroAmount(money(v('net')),
+                negative: v('net') is num && v('net') < 0, bottom: 0),
             DisplayText(
                 '${tr('الأصول − الالتزامات', 'Assets − liabilities')} · ${tr('في', 'at')} ${DateFormat('dd/MM/yyyy').format(DateTime.parse(to))}',
                 style: const TextStyle(
@@ -7137,6 +7171,19 @@ class _HomeState extends State<WalletHome> {
               tr('تفاصيل الالتزامات والحقوق', 'Debts and receivables')),
           ...rows(wealth['debts']).map((d) => debtTile(d, report: true))
         ])));
+    }
+    if (result.length > heroAt) {
+      result.insertAll(heroAt + 1, [
+        reportTabs,
+        const SizedBox(height: 10),
+        if (reportFiltersOpen) reportFilterCard()
+      ]);
+    } else {
+      result.addAll([
+        reportTabs,
+        const SizedBox(height: 10),
+        if (reportFiltersOpen) reportFilterCard()
+      ]);
     }
     return result;
   }
