@@ -12,10 +12,13 @@ class ReferenceToggle extends StatelessWidget {
   Widget build(BuildContext c) => Semantics(
       toggled: value,
       button: true,
-      child: InkWell(
+      // Visual stays 50x30; the touch area grows to 48dp tall.
+      child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => onChanged(!value),
-          borderRadius: BorderRadius.circular(99),
-          child: AnimatedContainer(
+          child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: AnimatedContainer(
               duration: const Duration(milliseconds: 120),
               width: 50,
               height: 30,
@@ -40,7 +43,7 @@ class ReferenceToggle extends StatelessWidget {
                                 color: Color(0x220f172a),
                                 blurRadius: 3,
                                 offset: Offset(0, 1))
-                          ]))))));
+                          ])))))));
 }
 
 class ReferenceSettingRow extends StatelessWidget {

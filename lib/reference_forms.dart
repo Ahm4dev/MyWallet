@@ -458,7 +458,8 @@ class _InlineAppearanceState extends State<InlineAccountAppearance> {
   }
 }
 
-List<Widget> pairEntryFields(List<Data> spec, List<Widget> children) {
+List<Widget> pairEntryFields(List<Data> spec, List<Widget> children,
+    {bool english = false}) {
   // A field the form hid for the current choice is an empty SizedBox.
   bool hidden(int i) =>
       i >= 0 &&
@@ -493,7 +494,7 @@ List<Widget> pairEntryFields(List<Data> spec, List<Widget> children) {
     if (shownAdvanced.isNotEmpty)
       ExpansionTile(
           tilePadding: EdgeInsets.zero,
-          title: const DisplayText('تفاصيل إضافية',
+          title: DisplayText(english ? 'More details' : 'تفاصيل إضافية',
               style: TextStyle(fontSize: 12)),
           children: [for (final i in shownAdvanced) children[i]])
   ];

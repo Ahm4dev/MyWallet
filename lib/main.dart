@@ -192,7 +192,7 @@ class _HomeState extends State<WalletHome> {
   }
 
   void message(String s, {bool error = false}) {
-    s = s.replaceFirst(RegExp(r'^(Bad state: |FormatException: )'), '');
+    s = cleanError(s, english: en);
     if (en) s = '${OriginalData.values['english'][s] ?? s}';
     if (mounted) {
       widget.app.notices.show(s, isError: error);
@@ -1551,7 +1551,7 @@ class _HomeState extends State<WalletHome> {
                                                       rendered
                                                     ]);
                                                   return rendered;
-                                                }).toList())))),
+                                                }).toList(), english: en)))),
                                 const SizedBox(height: 12),
                                 ...actions,
                                 if (formError != null)
@@ -1936,7 +1936,7 @@ class _HomeState extends State<WalletHome> {
 
   String money(dynamic value, [String? cur]) => value is num && value.isFinite
       ? fmt(value.toDouble(), cur)
-      : '— ${symbol(cur ?? w.base)}';
+      : '—';
   String symbol(String code) => currencySymbol(code, english: en);
 
   Widget sectionTitle(String label,
@@ -4381,7 +4381,7 @@ class _HomeState extends State<WalletHome> {
         tr(a == null ? 'حساب جديد' : 'تعديل الحساب',
             a == null ? 'New account' : 'Edit account'),
         [
-          field('name', 'اسم الحساب', 'Account name', value: a?['name']),
+          field('name', 'اسم الحساب', 'Name', value: a?['name']),
           field('ic', 'الأيقونة أو البنك', 'Icon or bank',
               value: '${a?['ic'] ?? ''}'.isNotEmpty
                   ? a!['ic']
@@ -4725,7 +4725,7 @@ class _HomeState extends State<WalletHome> {
                                           label: w.goalLinked(g)
                                               ? tr('تعديل التوزيع',
                                                   'Edit distribution')
-                                              : tr('＋ تخصيص', '＋ Allocate'),
+                                              : tr('+ تخصيص', '+ Allocate'),
                                           onTap: () => w.goalLinked(g)
                                               ? goalDistribution(focus: g['id'])
                                               : allocateForm(g)),
@@ -4884,7 +4884,7 @@ class _HomeState extends State<WalletHome> {
               try {
                 capacity = w.goalCapacity(w.goalDistribution(read()));
               } catch (e) {
-                error = '$e';
+                error = cleanError(e, english: en);
               }
               void distribute({String? id}) {
                 try {
@@ -5366,7 +5366,7 @@ class _HomeState extends State<WalletHome> {
                                         color: colors.gold)),
                                 DisplayText(tr('عيار', 'Karat'),
                                     style: TextStyle(
-                                        fontSize: 9,
+                                        fontSize: 10.5,
                                         fontWeight: FontWeight.w700,
                                         color: colors.gold))
                               ])),
@@ -5541,7 +5541,7 @@ class _HomeState extends State<WalletHome> {
                                 : p.expense),
                     cell(tr('الوزن المتبقي', 'Remaining weight'),
                         grams(remaining)),
-                    cell(tr('مكافئ عيار ٢٤', '24K equivalent'),
+                    cell(tr('مكافئ عيار 24', '24K equivalent'),
                         grams(remaining * karat / 24))
                   ])
                     SizedBox(width: (box.maxWidth - 8) / 2, child: item)
@@ -5954,8 +5954,12 @@ class _HomeState extends State<WalletHome> {
                                                     : ReferencePalette.of(
                                                             context)
                                                         .text)),
+                                        // A percentage of nothing reads
+                                        // as "- · 0%": show it only with a
+                                        // real projection.
                                         if (n(r['plan']) > 0 &&
-                                            r['forecast'] != null) ...[
+                                            r['forecast'] != null &&
+                                            n(r['forecast']) > 0) ...[
                                           const DisplayText(' · ',
                                               style: TextStyle(
                                                   fontSize: 11,
@@ -6547,8 +6551,15 @@ class _HomeState extends State<WalletHome> {
         else if (ratio != null)
           referenceInsight('💰',
               '${tr('وفّرت', 'You saved')} ${percent(ratio)} ${tr('من دخلك', 'of your income')} (${money(net)}).'),
-        referenceInsight('🔭',
-            '${tr('المصروفات المتوقعة بنهاية الشهر:', 'Projected month-end expenses:')} ${money(SpendingForecast.month(w, accounts: accounts, categories: cats, currencies: curs, archived: arch)?['total'])}${tr('، حسب النمط المسجل والمصروفات المجدولة.', ', based on recorded patterns and scheduled expenses.')}'),
+        // Only when there is a projection; otherwise it read "…: — $".
+        if (SpendingForecast.month(w,
+                    accounts: accounts,
+                    categories: cats,
+                    currencies: curs,
+                    archived: arch)?['total']
+                case final num projected when projected.isFinite)
+          referenceInsight('🔭',
+              '${tr('المصروفات المتوقعة بنهاية الشهر:', 'Projected month-end expenses:')} ${money(projected)}${tr('، حسب النمط المسجل والمصروفات المجدولة.', ', based on recorded patterns and scheduled expenses.')}'),
         referenceInsight('🗓️',
             '${tr('أنفقت في', 'Spending on')} $spendingDays ${tr('من', 'of')} ${elapsed.toInt()} ${tr('يوم', 'days')}.'),
       ])));
@@ -7162,7 +7173,7 @@ class _HomeState extends State<WalletHome> {
                 '0': tr('دفعة واحدة', 'Single payment'),
                 '1': tr('على أقساط', 'In installments')
               }),
-          field('count', 'عدد الأقساط', 'Number of installments',
+          field('count', 'عدد الأقساط', 'Installments',
               number: true,
               value: d == null ? '' : (w.debtPlan(d)?['n'] ?? '')),
 
@@ -7434,14 +7445,14 @@ class _HomeState extends State<WalletHome> {
                 value: w.base, options: currencyOptions()),
             if (pre)
               {
-                ...field('source', 'الحساب', 'Paying account',
+                ...field('source', 'الحساب', 'Paid from',
                     options: accountOptions(cashOnly: true)),
                 'sameCurrencyAs': 'cur'
               },
             field('date', 'تاريخ الإثبات', 'Recognition date',
                 type: 'date', value: today)
           ],
-          field('pcat', 'التصنيف', 'Expense category',
+          field('pcat', 'التصنيف', 'Category',
               value: a?['pcat'],
               options: {
                 for (final c in w.list('cat').where((c) => c['t'] == 'out'))
@@ -7533,8 +7544,8 @@ class _HomeState extends State<WalletHome> {
           field('note', 'الملاحظة', 'Note'),
           field(
               'acc',
-              a['type'] == 'pre' ? 'خصم المبلغ من حساب' : 'سداد من حساب',
-              'Paying account',
+              a['type'] == 'pre' ? 'الخصم من' : 'السداد من',
+              'Paid from',
               options: accountOptions(cashOnly: true))
         ],
         initial: {

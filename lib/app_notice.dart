@@ -4,6 +4,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'reference_palette.dart';
 
+/// Error text for people: without Dart's technical prefixes, and for
+/// bilingual "عربي / English" messages only the part in the app's language.
+String cleanError(Object error, {bool? english}) {
+  var s = (error is StateError
+          ? error.message
+          : error is FormatException
+              ? error.message
+              : '$error')
+      .trim()
+      .replaceFirst(
+          RegExp(r'^(Bad state|FormatException|Exception|StateError|PlatformException\([^)]*\)):\s*'),
+          '');
+  final arabic = RegExp(r'[\u0600-\u06FF]');
+  final parts = s.split(' / ');
+  if (english != null && parts.length == 2 &&
+      arabic.hasMatch(parts[0]) && !arabic.hasMatch(parts[1])) {
+    s = english ? parts[1] : parts[0];
+  }
+  return s;
+}
+
 SystemUiOverlayStyle walletSystemChrome(ReferencePalette c) =>
     SystemUiOverlayStyle(
       statusBarColor: c.background,
@@ -28,7 +49,7 @@ class AppNoticeController extends ChangeNotifier {
       {bool isError = false, String? label, VoidCallback? onAction}) {
     if (message == text && action == onAction && error == isError) return;
     timer?.cancel();
-    message = text;
+    message = cleanError(text);
     serial++;
     error = isError;
     actionLabel = label;

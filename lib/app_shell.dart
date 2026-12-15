@@ -105,7 +105,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         } catch (e) {
           wallet.s = old;
           if (mounted) {
-            notices.show('$e', isError: true);
+            notices.show(cleanError(e, english: wallet.s['lang'] == 'en'), isError: true);
           }
         }
       });
@@ -150,7 +150,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       final ext = '${selected.extension}'.toLowerCase();
       await adoptRecovered(await compute(decodeImportJob, [bytes, ext]));
     } catch (e) {
-      notices.show('$e', isError: true);
+      notices.show(cleanError(e, english: wallet.s['lang'] == 'en'), isError: true);
     }
   }
 
@@ -160,7 +160,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       final f = await storage!.exportDamaged();
       if (f != null) await Share.shareXFiles([XFile(f.path)]);
     } catch (e) {
-      notices.show('$e', isError: true);
+      notices.show(cleanError(e, english: wallet.s['lang'] == 'en'), isError: true);
     }
   }
 
@@ -267,6 +267,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
           '${wallet.s['pal'] ?? 'teal'}', b == Brightness.dark);
       final text = TextStyle(
           fontFamily: 'Cairo',
+          fontFamilyFallback: walletFontFallback,
           fontSize: 14,
           height: 1.55,
           letterSpacing: 0,
@@ -276,7 +277,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       return ThemeData(
           useMaterial3: true,
           fontFamily: 'Cairo',
-          fontFamilyFallback: const ['Noto Color Emoji'],
+          fontFamilyFallback: walletFontFallback,
           brightness: b,
           extensions: [colors],
           textTheme: TextTheme(
@@ -634,7 +635,7 @@ class _LockState extends State<LockScreen> {
       }
       if (mounted) setState(() => error = tr('رمز غير صحيح', 'Incorrect PIN'));
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = cleanError(e, english: english));
     }
     if (mounted) {
       setState(() {
@@ -717,3 +718,7 @@ class _LockState extends State<LockScreen> {
                         ])));
   }
 }
+
+/// Emoji first, then the bundled symbol font (a few arrows, ✓, ⌫, ☰ … from
+/// DejaVu Sans that Cairo lacks), so they never show as empty boxes.
+const walletFontFallback = ['Noto Color Emoji', 'WalletSymbols'];

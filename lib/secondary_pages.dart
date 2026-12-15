@@ -1075,7 +1075,13 @@ extension ReferenceSecondaryPages on _HomeState {
                   onTap: () => openDebtPage(d),
                   details: [
                     hint(
-                        '${tr(d['dir'] == 'out' ? 'مبلغ مستحق لك' : 'مبلغ مستحق عليك', d['dir'] == 'out' ? 'Receivable' : 'Payable')} ${fmt(n(d['amt']), d['cur'])}${w.debtPlan(d) != null || '${d['due'] ?? ''}'.isEmpty ? '' : ' · ${tr('الاستحقاق', 'Due')}: ${d['due']}'}'),
+                        '${tr(d['dir'] == 'out' ? 'مبلغ مستحق لك' : 'مبلغ مستحق عليك', d['dir'] == 'out' ? 'Receivable' : 'Payable')} ${fmt(n(d['amt']), d['cur'])}'),
+                    if (w.debtPlan(d) == null &&
+                        '${d['due'] ?? ''}'.isNotEmpty)
+                      hint('📅 ${tr('الاستحقاق', 'Due')} ${d['due']}',
+                          color: '${d['due']}'.compareTo(today) < 0
+                              ? sc.expense
+                              : null),
                     if (w.nextDebtInstallment(d) case final next?)
                       hint(
                           '📅 ${tr('القسط', 'Installment')} ${n(next['i']).toInt() + 1}/${w.debtPlan(d)!['n']} · ${next['date']} · ${fmt(n(next['left']), d['cur'])}',
@@ -1736,7 +1742,11 @@ extension ReferenceSecondaryPages on _HomeState {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         InkWell(
             onTap: () => toggleReferenceTask(task, n(task['d']) != 1),
-            child: Container(
+            customBorder: const CircleBorder(),
+            child: Padding(
+              // A 44dp touch target around the 28dp circle.
+              padding: const EdgeInsets.all(8),
+              child: Container(
                 width: 28,
                 height: 28,
                 decoration: BoxDecoration(
@@ -1747,8 +1757,8 @@ extension ReferenceSecondaryPages on _HomeState {
                         width: 2)),
                 child: n(task['d']) == 1
                     ? const Icon(Icons.check, size: 18, color: Colors.white)
-                    : null)),
-        const SizedBox(width: 10),
+                    : null))),
+        const SizedBox(width: 2),
         Expanded(
             child: InkWell(
                 onTap: () => taskForm(task),
@@ -1817,7 +1827,7 @@ extension ReferenceSecondaryPages on _HomeState {
           ];
     return [
       ReferenceSection(children: [
-        sb(tr('＋ مهمة جديدة', '＋ New task'), () => taskForm(), primary: true)
+        sb(tr('+ مهمة جديدة', '+ New task'), () => taskForm(), primary: true)
       ]),
       if (tasks.isNotEmpty) ...[
         Row(children: [
@@ -1907,7 +1917,7 @@ extension ReferenceSecondaryPages on _HomeState {
       });
     return [
       ReferenceSection(children: [
-        sb(tr('＋ ملاحظة جديدة', '＋ New note'), () => noteForm(), primary: true)
+        sb(tr('+ ملاحظة جديدة', '+ New note'), () => noteForm(), primary: true)
       ]),
       if (list.length > 3)
         Padding(
@@ -2017,8 +2027,8 @@ extension ReferenceSecondaryPages on _HomeState {
                       key: ValueKey('${c['t']}:${c['n']}'),
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 10),
-                      constraints: const BoxConstraints(minHeight: 68),
+                          horizontal: 4, vertical: 4),
+                      constraints: const BoxConstraints(minHeight: 60),
                       decoration: BoxDecoration(
                           color: sc.surface,
                           border: Border.all(color: sc.border),
@@ -2026,18 +2036,30 @@ extension ReferenceSecondaryPages on _HomeState {
                       child: Row(children: [
                         ReorderableDragStartListener(
                             index: i,
-                            child: Icon(Icons.drag_handle, color: sc.muted)),
-                        const SizedBox(width: 12),
-                        DisplayText('${c['i'] ?? '📦'}',
-                            style: const TextStyle(fontSize: 22)),
-                        const SizedBox(width: 10),
+                            child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Icon(Icons.drag_handle,
+                                    color: sc.muted))),
+                        const SizedBox(width: 2),
                         Expanded(
                             child: InkWell(
                                 onTap: () => categoryForm(c),
-                                child: DisplayText(catName(c['n']),
-                                    style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600)))),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
+                                    child: Row(children: [
+                                      DisplayText('${c['i'] ?? '📦'}',
+                                          style:
+                                              const TextStyle(fontSize: 22)),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                          child: DisplayText(catName(c['n']),
+                                              style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight:
+                                                      FontWeight.w600))),
+                                    ])))),
                         IconButton(
                             icon: Icon(Icons.delete_outline,
                                 size: 18, color: sc.expense),

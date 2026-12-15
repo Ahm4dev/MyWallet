@@ -1,6 +1,7 @@
 import 'zero_display.dart';
 import 'entry_scroll.dart';
 import 'package:flutter/material.dart';
+import 'app_notice.dart';
 import 'engine.dart';
 import 'entry_rules.dart';
 import 'reference_ui.dart';
@@ -512,7 +513,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
   List<Widget> allocationFields() => [
         chips(
             'sign',
-            {'1': t('＋ إيداع', '＋ Add'), '-1': t('－ سحب', '− Withdraw')},
+            {'1': t('+ إيداع', '+ Add'), '-1': t('- سحب', '− Withdraw')},
             '$sign',
             (v) => setState(() => sign = int.parse(v))),
         entryRow(context, t('المبلغ', 'Amount'), amountInput('amt')),
@@ -617,7 +618,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
     return [
       entryRow(
           context,
-          t('وصف القطعة', 'Description'),
+          t('القطعة', 'Item'),
           chips(
               'description',
               {
@@ -680,7 +681,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    label('سعر جرام ٢٤', 'Price per 24K gram'),
+                    label('سعر جرام عيار 24', 'Price per 24K gram'),
                     input('price', number: true),
                     const SizedBox(height: 4),
                     Align(
@@ -694,7 +695,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
                   ]))),
       if (preview.isNotEmpty)
         DisplayText(
-            '${t('مكافئ عيار ٢٤', '24K equivalent')}: ${n(preview['equivalent']).toStringAsFixed(3)} ${t('جم', 'g')} · ${noPrice ? t('قيمتها اليوم', 'Current value') : t('إجمالي التكلفة', 'Total cost')}: ${widget.money(noPrice ? _currentGoldValue(n(preview['equivalent'])) : preview['cost'], noPrice ? w.base : currency)}',
+            '${t('مكافئ عيار 24', '24K equivalent')}: ${n(preview['equivalent']).toStringAsFixed(3)} ${t('جم', 'g')} · ${noPrice ? t('قيمتها اليوم', 'Current value') : t('إجمالي التكلفة', 'Total cost')}: ${widget.money(noPrice ? _currentGoldValue(n(preview['equivalent'])) : preview['cost'], noPrice ? w.base : currency)}',
             style: TextStyle(fontSize: 11, height: 1.4, color: colors.muted)),
       if (!noPrice) ...[
         label('خصم قيمة الشراء من حساب', 'Deduct purchase from account'),
@@ -845,7 +846,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
         setState(() => error = result);
     } catch (e) {
       if (mounted)
-        setState(() => error = e is FormatException ? e.message : '$e');
+        setState(() => error = cleanError(e, english: widget.english));
     } finally {
       if (mounted) setState(() => busy = false);
     }

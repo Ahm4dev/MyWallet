@@ -1,5 +1,6 @@
 import 'engine.dart';
 import 'debt_plan.dart';
+import 'original_metadata.dart';
 
 extension WalletAlerts on Wallet {
   List<Data> alertList() {
@@ -48,15 +49,20 @@ extension WalletAlerts on Wallet {
             cat = list('cat')
                 .where((c) => c['n'] == name && c['t'] == 'out')
                 .firstOrNull,
-            label = '${cat?['i'] ?? '📦'} $name',
+            shown = !english
+                ? name
+                : cat?['en'] != null
+                    ? '${cat!['en']}'
+                    : '${OriginalData.values['english']?[name] ?? name}',
+            label = '${cat?['i'] ?? '📦'} $shown',
             pct = n(i['pct']);
         if (pct > 100) {
           add('bud:$name:o:$monthNow', '🚨',
-              '${tr('تجاوزت الموازنة', 'Budget exceeded')}: $label — ${pct.toStringAsFixed(0)}٪ (${tr('تجاوز بمقدار', 'Over by')} ${cash(n(i['spent']) - n(i['plan']))})',
+              '${tr('تجاوزت الموازنة', 'Budget exceeded')}: $label — ${pct.toStringAsFixed(0)}${english ? '%' : '٪'} (${tr('تجاوز بمقدار', 'Over by')} ${cash(n(i['spent']) - n(i['plan']))})',
               level: 'danger', go: 'bud');
         } else if (i['fixed'] != true && pct >= 80)
           add('bud:$name:w:$monthNow', '⚠️',
-              '${tr('تنبيه الموازنة', 'Budget alert')}: $label — ${pct.toStringAsFixed(0)}٪',
+              '${tr('تنبيه الموازنة', 'Budget alert')}: $label — ${pct.toStringAsFixed(0)}${english ? '%' : '٪'}',
               go: 'bud');
         else if (i['status'] == 'ahead')
           add('bud:$name:a:$monthNow', '📈',

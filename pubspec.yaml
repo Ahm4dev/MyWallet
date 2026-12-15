@@ -1,7 +1,7 @@
 name: mywallet_flutter
 description: Native Flutter migration of MyWallet 2.6.138
 publish_to: none
-version: 3.0.39+439
+version: 3.0.40+440
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -44,3 +44,10 @@ flutter:
           weight: 700
         - asset: assets/Cairo-800.ttf
           weight: 800
+    # Symbols Cairo lacks (subset of DejaVu Sans, see assets/LICENSE_DejaVu.txt).
+    - family: WalletSymbols
+      fonts:
+        - asset: assets/WalletSymbols-400.ttf
+          weight: 400
+        - asset: assets/WalletSymbols-700.ttf
+          weight: 700

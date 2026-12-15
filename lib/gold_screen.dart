@@ -3,6 +3,7 @@ import 'scrolling_page.dart';
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'app_notice.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
 import 'engine.dart';
@@ -185,7 +186,7 @@ class _GoldScreenState extends State<GoldScreen> {
           ? null
           : Map<String, dynamic>.from(analytics['backtest']);
     } catch (e) {
-      error = '$e';
+      error = cleanError(e, english: w.s['lang'] == 'en');
     }
     refreshing = false;
     if (mounted) setState(() => loading = false);

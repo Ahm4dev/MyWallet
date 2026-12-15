@@ -230,7 +230,10 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
                         : widget.money(displayedGoldPriceMinor(w), w.base),
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.w800))),
-            DisplayText('${w.s['gold']?['source'] ?? 'manual'}',
+            DisplayText(
+                '${w.s['gold']?['source'] ?? 'manual'}' == 'manual'
+                    ? t('يدوي', 'Manual')
+                    : '${w.s['gold']?['source']}',
                 style: TextStyle(fontSize: 11, color: c.muted)),
             if (widget.manualPrice != null)
               IconButton(
@@ -258,7 +261,7 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
                             fontWeight: FontWeight.w700,
                             color: c.primary))),
                 DisplayText(t('تلقائي', 'Automatic'),
-                    style: TextStyle(fontSize: 9, color: c.muted))
+                    style: TextStyle(fontSize: 10.5, color: c.muted))
               ]),
               note(
                   'يُفضّل XAUS للسعر والسجل معًا، ويستخدم البدائل عند التعذر. يمكنك تخصيص كل مصدر.',
