@@ -92,16 +92,37 @@ class _HomeState extends State<WalletHome> {
   bool busy = false, archived = false;
   bool monthCumulative = true, reportCumulative = true;
   bool reportFiltersOpen = false, txFiltersOpen = false;
-  // Wraps the open filter card (it sits above the green card) so opening it
-  // scrolls the page back to the top where the card is.
+  // The filter card opens in place under the header, pushing the page
+  // down. The page itself does not move; only when it was scrolled down does
+  // it glide back to the top so the header, the button and the card show.
   final filterAnchor = GlobalKey();
   void revealFilters() => WidgetsBinding.instance.addPostFrameCallback((_) {
         final c = filterAnchor.currentContext;
-        if (c != null && c.mounted)
-          Scrollable.ensureVisible(c,
-              duration: const Duration(milliseconds: 220),
+        final position = c != null && c.mounted
+            ? Scrollable.maybeOf(c)?.position
+            : null;
+        if (position != null && position.pixels > 0)
+          position.animateTo(0,
+              duration: const Duration(milliseconds: 260),
               curve: Curves.easeOutCubic);
       });
+
+  /// Slot above the green card that expands into the filter card and
+  /// collapses back, so the filters read as part of the page.
+  Widget filterSlot(bool open, Widget Function() card) => KeyedSubtree(
+      key: filterAnchor,
+      child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => SizeTransition(
+              sizeFactor: animation,
+              axisAlignment: -1,
+              child: FadeTransition(opacity: animation, child: child)),
+          child: open
+              ? KeyedSubtree(key: const ValueKey('filters-open'), child: card())
+              : const SizedBox(
+                  key: ValueKey('filters-closed'), width: double.infinity)));
   // Bumped when filters change from outside the open filter card (pill
   // removal, reset, drill-down) so the card reloads its values.
   int txFilterRevision = 0;
@@ -3195,28 +3216,10 @@ class _HomeState extends State<WalletHome> {
     query = '${r['query'] ?? ''}';
   }
 
-  /// Title row of an open filter card, with a close button.
-  Widget filterCardHeader(VoidCallback onClose) => Row(children: [
-        ReferenceIcon('filter',
-            size: 18, color: ReferencePalette.of(context).primary),
-        const SizedBox(width: 6),
-        Expanded(
-            child: DisplayText(tr('الفلاتر', 'Filters'),
-                style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w800))),
-        IconButton(
-            key: const ValueKey('close-filters'),
-            tooltip: tr('إغلاق', 'Close'),
-            onPressed: onClose,
-            icon: Icon(Icons.close_rounded,
-                size: 20, color: ReferencePalette.of(context).muted))
-      ]);
-
   Widget transactionFilterCard() => ReferenceCard(
       child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-        filterCardHeader(transactionFilters),
         TransactionFilters(
           key: ValueKey('tx-filter-card-$txFilterRevision'),
           inline: true,
@@ -3419,7 +3422,6 @@ class _HomeState extends State<WalletHome> {
         key: const Key('report-filter-card'),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      filterCardHeader(reportFilters),
       filterLabel('الفترة', 'Period'),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final e in {
@@ -3814,8 +3816,7 @@ class _HomeState extends State<WalletHome> {
             .toList()
         : <Data>[];
     return [
-      if (txFiltersOpen)
-        KeyedSubtree(key: filterAnchor, child: transactionFilterCard()),
+      filterSlot(txFiltersOpen, transactionFilterCard),
       transactionHero(
           ledger: ledger,
           adjustOnly: adjustOnly,
@@ -6591,10 +6592,7 @@ class _HomeState extends State<WalletHome> {
           ],
           selected: reportTab,
           onChanged: (i) => refreshView(() => reportTab = i));
-    final result = <Widget>[
-      if (reportFiltersOpen)
-        KeyedSubtree(key: filterAnchor, child: reportFilterCard()),
-    ];
+    final result = <Widget>[filterSlot(reportFiltersOpen, reportFilterCard)];
     final heroAt = result.length;
     if (reportTab == 0) {
       final daily = Map<String, dynamic>.from(q['d']),
