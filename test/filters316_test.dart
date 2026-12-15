@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/main.dart';
 import 'package:mywallet_flutter/transaction_filters.dart';
+import 'package:mywallet_flutter/reference_ui.dart';
 import 'reference_ui_test.dart' show ReferenceMemoryStorage;
 
 void main(){
@@ -19,7 +20,7 @@ void main(){
   w.s['cat']=[{'n':'اختبار','en':'Test','t':'out','i':'🏠'}];
   await t.pumpWidget(WalletApp(storageOverride:ReferenceMemoryStorage(w),testMode:true));await t.pumpAndSettle();final dynamic home=t.state(find.byType(WalletHome));
   showModalBottomSheet(context:t.element(find.byType(Scaffold)),isScrollControlled:true,builder:(_)=>SingleChildScrollView(child:home.reportFilterCard()));await t.pumpAndSettle();
-  for(final label in ['NBK','اختبار']){final chip=t.widget<FilterChip>(find.ancestor(of:find.text(label),matching:find.byType(FilterChip)));expect(chip.avatar,isNotNull,reason:label);}
+  for(final label in ['NBK','اختبار']){final chip=t.widget<ReferenceChoice>(find.ancestor(of:find.text(label),matching:find.byType(ReferenceChoice)));expect(chip.leading,isNotNull,reason:label);expect(chip.minHeight,44);}
   expect(t.takeException(),isNull);
   await t.pumpWidget(const SizedBox());await t.pumpAndSettle();
  });

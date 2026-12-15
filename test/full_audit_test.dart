@@ -450,29 +450,25 @@ void main() {
         WalletApp(storageOverride: ReferenceMemoryStorage(w), testMode: true));
     await tester.pumpAndSettle();
     final dynamic h = tester.state(find.byType(WalletHome));
+    h.refreshView(() => h.tab = 1);
+    await tester.pumpAndSettle();
     h.transactionFilters();
     await tester.pumpAndSettle();
     Future<void> set(String key, String value) async {
       await tester.ensureVisible(find.byKey(ValueKey('form-$key')));
-      tester
-          .widget<TextField>(find.byKey(ValueKey('form-$key')))
-          .controller!
-          .text = value;
+      await tester.enterText(find.byKey(ValueKey('form-$key')), value);
+      await tester.pumpAndSettle();
     }
 
     await set('min', '-1');
-    await tester.tap(find.text('تطبيق'));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('form-error')), findsOneWidget);
     await set('min', '10');
     await set('max', '5');
-    await tester.tap(find.text('تطبيق'));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('form-error')), findsOneWidget);
+    expect(h.txOptions['max'], isNot('5'));
     await set('min', '5');
     await set('max', '10');
-    await tester.tap(find.text('تطبيق'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('form-error')), findsNothing);
     expect(h.txOptions['min'], '5');
     expect(h.txOptions['max'], '10');
     expect(tester.takeException(), isNull);

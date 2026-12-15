@@ -98,8 +98,11 @@ void main() {
       }
     }
     final before = jsonEncode(live.s);
+    home.refreshView(() => home.tab = 1);
+    await tester.pumpAndSettle();
     home.transactionFilters();
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('transaction-filter-card')), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
     expect(find.byType(ReferenceAccountIcon), findsWidgets);
     expect(find.byIcon(Icons.calendar_today_outlined), findsNothing);
@@ -107,7 +110,10 @@ void main() {
     await tester.tap(find.text('مخصص'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.calendar_today_outlined), findsNWidgets(2));
-    Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+    home.transactionFilters();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('transaction-filter-card')), findsNothing);
+    home.refreshView(() => home.tab = 0);
     await tester.pumpAndSettle();
     expect(jsonEncode(live.s), before);
     home.accountForm();

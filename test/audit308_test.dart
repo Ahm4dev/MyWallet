@@ -92,12 +92,10 @@ void main() {
     final card = t
         .widgetList<ReferenceCard>(find.byType(ReferenceCard))
         .firstWhere((x) => x.hero);
-    final referenceCard =
-        jsonDecode(File('test/audit308_card_style.json').readAsStringSync());
-    expect(card.radius,
-        double.parse(referenceCard['radius'].replaceAll('px', '')));
+    // 3.0.41: the budget hero follows the home hero card style.
+    expect(card.radius, isNull);
     expect(
-        card.padding, const EdgeInsets.symmetric(vertical: 14, horizontal: 16));
+        card.padding, const EdgeInsets.symmetric(vertical: 12, horizontal: 14));
     final bars = t
         .widgetList<ReferenceProgress>(find.byType(ReferenceProgress))
         .toList();
@@ -109,6 +107,15 @@ void main() {
     for (var i = 0; i < bars.length; i++) {
       final item = expected[i] as Map;
       final size = t.getSize(find.byType(ReferenceProgress).at(i));
+      if (i == 0) {
+        // Home-style hero meter: 4px gold-family bar on a translucent track.
+        expect(size.height, 4);
+        expect(bars[0].value, closeTo(item['fraction'], .00001));
+        expect(bars[0].color, const Color(0xfffde68a));
+        expect(bars[0].backgroundColor, Colors.white.withOpacity(.2));
+        metrics.add({'width': size.width, 'height': size.height});
+        continue;
+      }
       expect(size.width, closeTo(item['width'], 1), reason: 'bar $i width');
       expect(size.height, item['height']);
       expect(bars[i].value, closeTo(item['fraction'], .00001),

@@ -118,8 +118,7 @@ void main() {
                     'max': 6,
                     'number': true
                   }
-                ]),
-            'filters': () => home.transactionFilters()
+                ])
           };
           final before = jsonEncode(live.copy());
           for (final test in cases.entries) {

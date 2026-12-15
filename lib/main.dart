@@ -91,7 +91,10 @@ class _HomeState extends State<WalletHome> {
   String month = monthNow, filter = 'all', query = '', accFilter = '';
   bool busy = false, archived = false;
   bool monthCumulative = true, reportCumulative = true;
-  bool reportFiltersOpen = false;
+  bool reportFiltersOpen = false, txFiltersOpen = false;
+  // Bumped when filters change from outside the open filter card (pill
+  // removal, reset, drill-down) so the card reloads its values.
+  int txFilterRevision = 0;
   bool reportIncomeCategories = false;
   Data txOptions = {'period': 'm'};
   Data reportOptions = {
@@ -1719,6 +1722,8 @@ class _HomeState extends State<WalletHome> {
           '${a['id']}': '${a['name']} · ${symbol(a['cur'])}'
       };
   void resetTransactionFilters() {
+    txFilterRevision++;
+    txFiltersOpen = false;
     filter = 'all';
     query = '';
     accFilter = '';
@@ -1729,6 +1734,7 @@ class _HomeState extends State<WalletHome> {
   void accountFlowTransactions(Data account, String kind) {
     final first = '$monthNow-01';
     refreshView(() {
+      txFilterRevision++;
       tab = 1;
       detail = null;
       filter = 'all';
@@ -1807,6 +1813,7 @@ class _HomeState extends State<WalletHome> {
   }
 
   void removeTransactionFilter(String key) => refreshView(() {
+        txFilterRevision++;
         if (key == 'query') {
           query = '';
         } else if (key == 'acc') {
@@ -1933,6 +1940,101 @@ class _HomeState extends State<WalletHome> {
       return null;
     }
   }
+
+  // Shared pieces of the green hero cards so the budget and account pages
+  // follow the home card: small header row, large amount, translucent tiles
+  // and thin-divider rows.
+  Widget heroHeader(String label, [String? trailing]) => SizedBox(
+      height: 28,
+      child: Row(children: [
+        Expanded(
+            child: DisplayText(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12, color: Colors.white.withOpacity(.85)))),
+        if (trailing != null)
+          DisplayText(trailing,
+              style: TextStyle(
+                  fontSize: 12, color: Colors.white.withOpacity(.85)))
+      ]));
+
+  Widget heroAmount(String text, {bool negative = false, Key? key}) => Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 8),
+      child: ReferenceMoneyText(text,
+          key: key,
+          style: TextStyle(
+              fontSize: 28,
+              height: 1.25,
+              fontWeight: FontWeight.w800,
+              color: negative ? const Color(0xfffde68a) : Colors.white)));
+
+  Widget heroTiles(List<List<String>> tiles) => Row(children: [
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+              child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                  decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(.14),
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Column(children: [
+                    DisplayText(tiles[i][0],
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11,
+                            height: 1.55,
+                            color: Colors.white.withOpacity(.85))),
+                    ReferenceMoneyText(tiles[i][1],
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            fontWeight: FontWeight.w700))
+                  ])))
+        ]
+      ]);
+
+  Widget heroRow(String label, String value, {String? note, bool warn = false}) =>
+      Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.only(top: 8),
+          decoration: BoxDecoration(
+              border: Border(
+                  top: BorderSide(color: Colors.white.withOpacity(.19)))),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  Expanded(
+                      child: DisplayText(label,
+                          style: const TextStyle(fontSize: 11, height: 1.65))),
+                  ReferenceMoneyText(value,
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              warn ? const Color(0xfffde68a) : Colors.white))
+                ]),
+                if (note != null)
+                  DisplayText(note,
+                      style: TextStyle(
+                          fontSize: 10.5,
+                          color: Colors.white.withOpacity(.7)))
+              ]));
+
+  Widget heroProgress(double value, Color color, {Key? key}) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: ReferenceProgress(
+          key: key,
+          value: value.clamp(0.0, 1.0),
+          minHeight: 4,
+          radius: 3,
+          fillRadius: 3,
+          backgroundColor: Colors.white.withOpacity(.2),
+          color: color));
 
   String money(dynamic value, [String? cur]) => value is num && value.isFinite
       ? fmt(value.toDouble(), cur)
@@ -2169,18 +2271,11 @@ class _HomeState extends State<WalletHome> {
                                   child: DisplayText(tr('+ بند', '+ Item'),
                                       style: const TextStyle(fontSize: 14)))
                               : tab == 4
-                                  ? ReferenceButton(
-                                      minHeight: 40,
-                                      onPressed: reportFilters,
-                                      child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const ReferenceIcon('filter',
-                                                size: 18),
-                                            const SizedBox(width: 4),
-                                            DisplayText(
-                                                tr('الفلاتر', 'Filters'))
-                                          ]))
+                                  ? filterButton(
+                                      const ValueKey('report-filter-button'),
+                                      reportFiltersOpen,
+                                      reportFilterCount(),
+                                      reportFilters)
                                   : tab == 5
                                       ? ReferenceButton(
                                           onPressed: () =>
@@ -2189,30 +2284,12 @@ class _HomeState extends State<WalletHome> {
                                               style: const TextStyle(
                                                   fontSize: 14)))
                                       : tab == 1
-                                          ? ReferenceButton(
-                                              key: const ValueKey(
+                                          ? filterButton(
+                                              const ValueKey(
                                                   'transaction-filter-button'),
-                                              minHeight: 44,
-                                              onPressed: transactionFilters,
-                                              child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    const ReferenceIcon(
-                                                        'filter',
-                                                        size: 18),
-                                                    const SizedBox(width: 6),
-                                                    DisplayText(
-                                                        tr('فلاتر', 'Filters'),
-                                                        style: const TextStyle(
-                                                            fontSize: 14)),
-                                                    if (transactionFilterLabels()
-                                                        .isNotEmpty) ...[
-                                                      const SizedBox(width: 6),
-                                                      Badge(
-                                                          label: DisplayText(
-                                                              '${transactionFilterLabels().length}'))
-                                                    ]
-                                                  ]))
+                                              txFiltersOpen,
+                                              transactionFilterLabels().length,
+                                              transactionFilters)
                                           : const SizedBox.shrink())
             ]),
         onRefresh: () => refreshMarket(),
@@ -2874,62 +2951,44 @@ class _HomeState extends State<WalletHome> {
 
   void reportFilters() =>
       refreshView(() => reportFiltersOpen = !reportFiltersOpen);
-  Future<void> transactionFilters() async {
-    final r = await form(
-        tr('فلترة الحركات', 'Filter transactions'),
-        [
-          field('query', 'بحث', 'Search', value: query),
-          field('period', 'الفترة', 'Period',
-              value: txOptions['period'] ?? 'm',
-              options: {
-                'm': tr('هذا الشهر', 'This month'),
-                '7': tr('آخر 7 أيام', 'Last 7 days'),
-                '30': tr('آخر 30 يومًا', 'Last 30 days'),
-                'y': tr('هذه السنة', 'This year'),
-                'all': tr('الكل', 'All'),
-                'c': tr('مخصص', 'Custom')
-              }),
-          field('from', 'من', 'From',
-              value: txOptions['from'] ?? '$month-01', type: 'date'),
-          field('to', 'إلى', 'To',
-              value: txOptions['to'] ?? today, type: 'date'),
-          field('acc', 'الحساب', 'Account', value: accFilter, options: {
-            '': tr('كل الحسابات', 'All accounts'),
-            for (final a in w.accounts)
-              '${a['id']}': '${a['name']} · ${symbol(a['cur'])}'
-          }),
-          field('cat', 'التصنيف', 'Category',
-              value: txOptions['cat'] ?? '',
-              options: {
-                '': tr('كل التصنيفات', 'All categories'),
-                for (final c in w.list('cat')) '${c['n']}': catName(c['n'])
-              }),
-          field('min', 'أقل مبلغ', 'Minimum amount',
-              value: txOptions['min'] ?? '', number: true),
-          field('max', 'أكبر مبلغ', 'Maximum amount',
-              value: txOptions['max'] ?? '', number: true),
-          field('sort', 'الترتيب', 'Sort',
-              value: txOptions['sort'] ?? 'new',
-              options: {
-                'new': tr('الأحدث', 'Newest'),
-                'old': tr('الأقدم', 'Oldest'),
-                'big': tr('الأكبر مبلغًا', 'Largest amount'),
-                'small': tr('الأصغر مبلغًا', 'Smallest amount')
-              })
-        ],
-        initial: txOptions);
-    if (r != null) {
-      refreshView(() {
-        txOptions = r;
-        if ('${r['acc'] ?? ''}'.isEmpty) {
-          txOptions.remove('cashFlow');
-          txOptions.remove('accountLedger');
-        }
-        accFilter = '${r['acc'] ?? ''}';
-        query = '${r['query'] ?? ''}';
-      });
+  void transactionFilters() =>
+      refreshView(() => txFiltersOpen = !txFiltersOpen);
+
+  /// Applies values coming from the filter card or sheet.
+  void applyTransactionFilters(Data r) {
+    final sameAccount = '${r['acc'] ?? ''}' == accFilter;
+    txOptions = {...r};
+    if ('${r['acc'] ?? ''}'.isEmpty || !sameAccount) {
+      txOptions.remove('cashFlow');
+      txOptions.remove('accountLedger');
     }
+    accFilter = '${r['acc'] ?? ''}';
+    query = '${r['query'] ?? ''}';
   }
+
+  Widget transactionFilterCard() => ReferenceCard(
+      child: TransactionFilters(
+          key: ValueKey('tx-filter-card-$txFilterRevision'),
+          inline: true,
+          wallet: w,
+          initial: {
+            'sort': 'new',
+            ...txOptions,
+            'period': txOptions['period'] ?? 'm',
+            'acc': accFilter,
+            'query': query,
+          },
+          english: en,
+          type: filter,
+          baseSymbol: symbol(w.base),
+          categoryName: catName,
+          calculator: (_) async => null,
+          onChanged: (r) => refreshView(() => applyTransactionFilters(r)),
+          onReset: () => refreshView(() {
+                final open = txFiltersOpen;
+                resetTransactionFilters();
+                txFiltersOpen = open;
+              })));
 
   Data selectedRange({bool report = false}) {
     final options = report ? reportOptions : txOptions,
@@ -3023,97 +3082,158 @@ class _HomeState extends State<WalletHome> {
     };
   }
 
+  /// One look for the transactions and reports filter buttons; filled
+  /// while its filter card is open, with a count of active conditions.
+  Widget filterButton(Key key, bool open, int count, VoidCallback onPressed) =>
+      ReferenceButton(
+          key: key,
+          minHeight: 44,
+          primary: open,
+          onPressed: onPressed,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            ReferenceIcon('filter',
+                size: 18,
+                color: open ? Colors.white : null),
+            const SizedBox(width: 6),
+            DisplayText(tr('فلاتر', 'Filters'),
+                style: const TextStyle(fontSize: 14)),
+            if (count > 0) ...[
+              const SizedBox(width: 6),
+              Badge(label: DisplayText('$count'))
+            ]
+          ]));
+
+  int reportFilterCount() =>
+      ['accs', 'cats', 'curs']
+          .where((k) => List.from(reportOptions[k] ?? const []).isNotEmpty)
+          .length +
+      ((reportOptions['period'] ?? 'm') == 'm' ? 0 : 1) +
+      (reportOptions['archived'] == false ? 1 : 0);
+
+  /// Same chips, labels and sizes as the transactions filter card.
+  Widget filterLabel(String ar, String en) => Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: DisplayText(tr(ar, en),
+          style: TextStyle(
+              fontSize: 12.8,
+              height: 1.55,
+              color: ReferencePalette.of(context).textSecondary)));
+
+  Widget filterChoice(String label, bool selected, VoidCallback onTap,
+          {Widget? leading}) =>
+      ReferenceChoice(
+          label: label,
+          selected: selected,
+          weight: FontWeight.w600,
+          minHeight: 44,
+          horizontalPadding: 14,
+          leading: leading,
+          onTap: onTap);
+
   Widget reportFilterCard() {
-    Widget group(String label, String field, Map<String, String> values) {
+    Widget group(String ar, String en, String field, Map<String, String> values) {
       final selected = List<String>.from(reportOptions[field] ?? []);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        DisplayText(label,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-        Wrap(
-            spacing: 6,
-            runSpacing: 2,
-            children: values.entries
-                .map((e) => FilterChip(
-                    avatar: field == 'accs' && w.account(e.key) != null
-                        ? ReferenceAccountIcon(w.account(e.key)!, size: 20)
-                        : field == 'cats'
+        filterLabel(ar, en),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          filterChoice(tr('الكل', 'All'), selected.isEmpty,
+              () => refreshView(() => reportOptions[field] = <String>[])),
+          for (final e in values.entries)
+            filterChoice(
+                e.value,
+                selected.contains(e.key),
+                leading: field == 'accs' && w.account(e.key) != null
+                    ? ReferenceAccountIcon(w.account(e.key)!, size: 22)
+                    : field == 'cats'
+                        ? DisplayText(
+                            walletIconText(
+                                '${w.list('cat').where((c) => c['n'] == e.key).firstOrNull?['i'] ?? '🏷️'}'),
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w400))
+                        : field == 'curs'
                             ? DisplayText(
-                                walletIconText(
-                                    '${w.list('cat').where((c) => c['n'] == e.key).firstOrNull?['i'] ?? '🏷️'}'),
-                                style: const TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.w400))
+                                '${OriginalData.values['flags']?[e.key] ?? '💱'}',
+                                style: const TextStyle(fontSize: 16))
                             : null,
-                    label: DisplayText(e.value,
-                        style: const TextStyle(fontSize: 11)),
-                    selected: selected.contains(e.key),
-                    onSelected: (yes) => refreshView(() {
-                          final set =
-                              List<String>.from(reportOptions[field] ?? []);
-                          yes ? set.add(e.key) : set.remove(e.key);
-                          reportOptions[field] = set;
-                        })))
-                .toList()),
-        const SizedBox(height: 8)
+                () => refreshView(() {
+                      final set = List<String>.from(reportOptions[field] ?? []);
+                      set.contains(e.key) ? set.remove(e.key) : set.add(e.key);
+                      reportOptions[field] = set;
+                    }))
+        ])
       ]);
     }
 
     return ReferenceCard(
+        key: const Key('report-filter-card'),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      group(tr('الحسابات', 'Accounts'), 'accs',
-          {for (final a in w.accounts) '${a['id']}': '${a['name']}'}),
-      if (reportTab == 0)
-        group(tr('التصنيفات', 'Categories'), 'cats',
-            {for (final c in w.list('cat')) '${c['n']}': catName(c['n'])}),
-      group(tr('العملات', 'Currencies'), 'curs',
-          {for (final c in w.accounts.map((a) => '${a['cur']}').toSet()) c: c}),
-      DisplayText(tr('الفترة', 'Period'),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-      Wrap(
-          spacing: 6,
-          children: {
-            'm': tr('شهر', 'Month'),
-            '3m': tr('3 أشهر', '3 months'),
-            '6m': tr('6 أشهر', '6 months'),
-            'y': tr('سنة', 'Year'),
-            'all': tr('الكل', 'All'),
-            'c': tr('مخصص', 'Custom')
-          }
-              .entries
-              .map((e) => ChoiceChip(
-                  label: DisplayText(e.value,
-                      style: const TextStyle(fontSize: 11)),
-                  selected: (reportOptions['period'] ?? 'm') == e.key,
-                  onSelected: (_) =>
-                      refreshView(() => reportOptions['period'] = e.key)))
-              .toList()),
+      filterLabel('الفترة', 'Period'),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final e in {
+          'm': tr('شهر', 'Month'),
+          '3m': tr('3 أشهر', '3 months'),
+          '6m': tr('6 أشهر', '6 months'),
+          'y': tr('سنة', 'Year'),
+          'all': tr('الكل', 'All'),
+          'c': tr('مخصص', 'Custom')
+        }.entries)
+          filterChoice(e.value, (reportOptions['period'] ?? 'm') == e.key,
+              () => refreshView(() => reportOptions['period'] = e.key))
+      ]),
       if (reportOptions['period'] == 'c')
         Row(children: [
-          for (final key in ['from', 'to'])
+          for (final key in ['from', 'to']) ...[
+            if (key == 'to') const SizedBox(width: 8),
             Expanded(
-                child: TextButton(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                          context: context,
-                          initialDate:
-                              DateTime.tryParse('${reportOptions[key]}') ??
-                                  DateTime.now(),
-                          firstDate: DateTime(1900),
-                          lastDate: DateTime(2150));
-                      if (picked != null) {
-                        refreshView(() => reportOptions[key] = dateKey(picked));
-                      }
-                    },
-                    child: DisplayText(
-                        '${reportOptions[key] ?? (key == 'from' ? '$month-01' : today)}')))
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  filterLabel(key == 'from' ? 'من' : 'إلى',
+                      key == 'from' ? 'From' : 'To'),
+                  ReferenceButton(
+                      minHeight: 44,
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                            context: context,
+                            initialDate:
+                                DateTime.tryParse('${reportOptions[key]}') ??
+                                    DateTime.now(),
+                            firstDate: DateTime(1900),
+                            lastDate: DateTime(2150));
+                        if (picked != null) {
+                          refreshView(
+                              () => reportOptions[key] = dateKey(picked));
+                        }
+                      },
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.calendar_today_outlined, size: 16),
+                        const SizedBox(width: 6),
+                        DisplayText(
+                            '${reportOptions[key] ?? (key == 'from' ? '$month-01' : today)}',
+                            style: const TextStyle(fontSize: 13))
+                      ]))
+                ]))
+          ]
         ]),
-      SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: DisplayText(tr('الحسابات المؤرشفة', 'Archived accounts'),
-              style: const TextStyle(fontSize: 12)),
-          value: reportOptions['archived'] != false,
-          onChanged: (v) => refreshView(() => reportOptions['archived'] = v)),
+      group('الحساب', 'Account', 'accs',
+          {for (final a in w.accounts) '${a['id']}': '${a['name']}'}),
+      if (reportTab == 0)
+        group('التصنيف', 'Category', 'cats',
+            {for (final c in w.list('cat')) '${c['n']}': catName(c['n'])}),
+      group('العملة', 'Currency', 'curs',
+          {for (final c in w.accounts.map((a) => '${a['cur']}').toSet()) c: symbol(c)}),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(
+            child: DisplayText(
+                tr('تضمين الحسابات المؤرشفة', 'Include archived accounts'),
+                style: const TextStyle(fontSize: 13))),
+        ReferenceToggle(
+            value: reportOptions['archived'] != false,
+            onChanged: (v) => refreshView(() => reportOptions['archived'] = v))
+      ]),
+      const SizedBox(height: 8),
       ReferenceButton(
           onPressed: () => refreshView(() => reportOptions = {
                 'period': 'm',
@@ -3122,7 +3242,8 @@ class _HomeState extends State<WalletHome> {
                 'cats': <String>[],
                 'curs': <String>[]
               }),
-          child: DisplayText(tr('إعادة ضبط الفلاتر', 'Reset filters')))
+          child: DisplayText(tr('إعادة ضبط الفلاتر', 'Reset filters'),
+              style: const TextStyle(fontSize: 13)))
     ]));
   }
 
@@ -3442,6 +3563,7 @@ class _HomeState extends State<WalletHome> {
         : <Data>[];
     return [
       transactionPeriodBar(),
+      if (txFiltersOpen) transactionFilterCard(),
       Row(children: [
         Expanded(
             child: smallMetric(
@@ -4175,47 +4297,36 @@ class _HomeState extends State<WalletHome> {
     for (final e in entries.reversed) {
       (groups['${e['t']['date']}'] ??= []).add(e);
     }
-    Widget total(String label, double value) => Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          DisplayText(label,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white70)),
-          ReferenceMoneyText(fmt(value, a['cur']),
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white))
-        ]));
     return [
       ReferenceCard(
+          key: const Key('account-hero'),
           hero: true,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            DisplayText('${a['name']} · ${typeName(a['type'])}',
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white70)),
-            ReferenceMoneyText(fmt(w.balance(a) * sign, a['cur']),
-                style: TextStyle(
-                    fontSize: referenceHeroAmountSize(context),
-                    height: 1.25,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white)),
-            const SizedBox(height: 12),
-            Row(children: [
-              total(tr('رصيد أول الفترة', 'Opening balance'),
-                  n(statement['open']) * sign),
-              const SizedBox(width: 12),
-              total(tr('رصيد آخر الفترة', 'Closing balance'),
-                  n(statement['end']) * sign)
+            heroHeader('${a['name']} · ${typeName(a['type'])}',
+                currencySymbol('${a['cur']}', english: en) == '${a['cur']}'
+                    ? '${a['cur']}'
+                    : '${a['cur']} · ${symbol('${a['cur']}')}'),
+            heroAmount(fmt(w.balance(a) * sign, a['cur']),
+                negative: w.balance(a) * sign < 0),
+            heroTiles([
+              [
+                tr('أول الفترة', 'Opening'),
+                fmt(n(statement['open']) * sign, a['cur'])
+              ],
+              [
+                tr('آخر الفترة', 'Closing'),
+                fmt(n(statement['end']) * sign, a['cur'])
+              ],
+              [
+                tr('صافي الحركة', 'Net change'),
+                fmt((n(statement['end']) - n(statement['open'])) * sign,
+                    a['cur'])
+              ]
             ]),
             if (w.liquid(a) && w.reserved(a) > 0)
-              kv(tr('المبلغ المجنب للادخار', 'Reserved savings'),
+              heroRow(tr('المبلغ المجنب للادخار', 'Reserved savings'),
                   fmt(w.reserved(a), a['cur']))
           ])),
       ReferenceSegments(
@@ -5711,103 +5822,41 @@ class _HomeState extends State<WalletHome> {
       monthPicker(),
       if (items.isNotEmpty)
         ReferenceCard(
+            key: const Key('budget-hero'),
             hero: true,
-            radius: 14,
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  DisplayText(
-                      '${tr('المتبقي من موازنة', 'Budget remaining for')} ${monthLabel(month)}',
-                      style:
-                          const TextStyle(fontSize: 13, color: Colors.white70)),
-                  ReferenceMoneyText(money(total['remaining']),
-                      style: TextStyle(
-                          fontSize: referenceHeroAmountSize(context),
-                          fontWeight: FontWeight.w800,
-                          color: n(total['remaining']) < 0
-                              ? const Color(0xfffecaca)
-                              : Colors.white)),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: ReferenceProgress(
-                          radius: 6,
-                          fillRadius: 6,
-                          value: (n(percent) / 100).clamp(0.0, 1.0),
-                          minHeight: 10,
-                          color: n(percent) > 100
-                              ? ReferencePalette.of(context).expense
-                              : n(percent) >= 80
-                                  ? ReferencePalette.of(context).gold
-                                  : ReferencePalette.of(context).primary,
-                          backgroundColor: const Color(0x33ffffff))),
-                  const SizedBox(height: 6),
-                  Row(children: [
-                    DisplayText(tr('استهلاك الموازنة', 'Budget used'),
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white70)),
-                    const Spacer(),
-                    DisplayText(percent == null ? '—' : '${percent.round()}%',
-                        style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white))
+                  heroHeader(tr('المتبقي من الموازنة', 'Budget remaining'),
+                      monthLabel(month)),
+                  heroAmount(money(total['remaining']),
+                      negative: n(total['remaining']) < 0),
+                  heroProgress(
+                      n(percent) / 100,
+                      n(percent) > 100
+                          ? const Color(0xfff87171)
+                          : n(percent) >= 80
+                              ? const Color(0xfffb923c)
+                              : const Color(0xfffde68a)),
+                  heroTiles([
+                    [tr('موازنة الشهر', 'Month budget'), money(total['plan'])],
+                    [tr('المصروف', 'Spent'), money(total['spent'])],
+                    [
+                      tr('الاستهلاك', 'Used'),
+                      percent == null ? '—' : '${percent.round()}%'
+                    ]
                   ]),
-                  if (left > 0) ...[
-                    Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Row(children: [
-                          Expanded(
-                              child: DisplayText(
-                                  tr('📅 حصة كل يوم متبق من الموازنة',
-                                      '📅 Budget share per remaining day'),
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white))),
-                          const SizedBox(width: 10),
-                          ReferenceMoneyText(
-                              total['remaining'] == null
-                                  ? '—'
-                                  : fmt(moneyRound(
-                                      n(total['remaining']) / left, w.base)),
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white))
-                        ])),
-                    DisplayText(
-                        '${tr('المتبقي من الموازنة', 'Remaining budget')} ÷ $left ${tr('يومًا (شاملًا اليوم)', 'days (including today)')}',
-                        style: const TextStyle(
-                            fontSize: 10, color: Colors.white70))
-                  ],
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    for (final pair in [
-                      [
-                        tr('إجمالي موازنة الشهر', 'Month budget total'),
-                        total['plan']
-                      ],
-                      [tr('المصروف', 'Spent'), total['spent']]
-                    ])
-                      Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            DisplayText('${pair[0]}',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white70)),
-                            const SizedBox(height: 3),
-                            ReferenceMoneyText(money(pair[1]),
-                                style: const TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700))
-                          ]))
-                  ])
+                  if (left > 0)
+                    heroRow(
+                        tr('حصة كل يوم متبق', 'Share per remaining day'),
+                        total['remaining'] == null
+                            ? '—'
+                            : fmt(moneyRound(
+                                n(total['remaining']) / left, w.base)),
+                        warn: n(total['remaining']) < 0,
+                        note:
+                            '${tr('المتبقي ÷', 'Remaining ÷')} $left ${tr('يومًا شاملة اليوم', 'days incl. today')}')
                 ])),
       ReferenceCard(
           child:
@@ -7923,15 +7972,18 @@ class _HomeState extends State<WalletHome> {
     if (r == null) return;
     try {
       final v = n(asciiDigits(r['rate']));
-      if (v <= 0) throw StateError('Invalid rate');
+      if (v <= 0)
+        throw StateError(
+            tr('أدخل سعر صرف صحيحًا', 'Enter a valid exchange rate'));
       await change(() {
         w.s['rates'] = {...w.s['rates'], r['cur']: v, 'USD': 1};
         if (r['gold'] != '') {
           final p = n(asciiDigits(r['gold']));
-          if (p <= 0) throw StateError('Invalid gold price');
+          if (p <= 0)
+            throw StateError(tr('أدخل سعر ذهب صحيحًا', 'Enter a valid gold price'));
           w.s['gold'] = {'c': 'USD', 'p': p, 'source': 'manual'};
         }
-        w.s['src'] = 'Manual';
+        w.s['src'] = tr('يدوي', 'Manual');
       });
     } catch (e) {
       message('$e', error: true);

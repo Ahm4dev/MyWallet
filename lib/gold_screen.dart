@@ -245,7 +245,12 @@ class _GoldScreenState extends State<GoldScreen> {
   String axis(dynamic value) {
     final x = convert(value);
     if (x == null) return '—';
-    final f = NumberFormat(x.abs() >= 100000 ? '0.#a' : '#,##0.#',
+    final f = NumberFormat(
+        x.abs() >= 100000
+            ? '0.#a'
+            : x.abs() >= 1000
+                ? '#,##0'
+                : '#,##0.#',
         !english && w.s['nfmt'] == 'hindi' ? 'ar_EG' : 'en_US');
     return f.format(x);
   }
@@ -798,6 +803,9 @@ class _GoldScreenState extends State<GoldScreen> {
                               style: const TextStyle(
                                   fontSize: 14.4,
                                   fontWeight: FontWeight.w700))),
+                      // Change since the last close only means something
+                      // for a live quote, not a manually entered price.
+                      if (usingQuote && last > 0)
                       Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 3),
@@ -805,9 +813,7 @@ class _GoldScreenState extends State<GoldScreen> {
                               color: colors.panel,
                               borderRadius: BorderRadius.circular(99)),
                           child: DisplayText(
-                              quote != null && last > 0
-                                  ? pct((quote! / last - 1) * 100, decimals: 1)
-                                  : '—',
+                              pct((quote! / last - 1) * 100, decimals: 1),
                               textDirection: TextDirection.ltr,
                               style: const TextStyle(
                                   fontSize: 11, fontWeight: FontWeight.w800)))
@@ -885,14 +891,18 @@ class _GoldScreenState extends State<GoldScreen> {
                                                   ? FontWeight.w800
                                                   : FontWeight.w400)),
                                       DisplayText(
-                                          rawPrice(u == 'usd'
-                                              ? (quote ?? last)
-                                              : (quote ?? last) /
-                                                  31.1034768 *
-                                                  int.parse(u) /
-                                                  24 *
-                                                  (w.availableRate(w.base) ??
-                                                      0)),
+                                          u != 'usd' &&
+                                                  w.availableRate(w.base) ==
+                                                      null
+                                              ? '—'
+                                              : rawPrice(u == 'usd'
+                                                  ? (quote ?? last)
+                                                  : (quote ?? last) /
+                                                      31.1034768 *
+                                                      int.parse(u) /
+                                                      24 *
+                                                      w.availableRate(
+                                                          w.base)!),
                                           style: const TextStyle(
                                               fontSize: 12.8,
                                               fontWeight: FontWeight.w700))
@@ -1114,6 +1124,7 @@ class _GoldScreenState extends State<GoldScreen> {
                     axisFormat: axis),
                 Wrap(spacing: 10, runSpacing: 4, children: [
                   for (final item in [
+                    [t('السعر', 'Price'), colors.gold],
                     [t('مقاومة', 'Resistance'), colors.expense],
                     [t('دعم', 'Support'), colors.income],
                     ['${t('متوسط', 'SMA')} ${cfg['f']}', colors.muted],
@@ -1629,9 +1640,8 @@ class _GoldChartPainter extends CustomPainter {
       final observedCount = input.bars.length,
           observedTimes = g.times.take(input.bars.length).toList(),
           observedValues = g.values.take(input.bars.length).toList();
-      final priceColor = observedValues.last >= observedValues.first
-          ? colors.income
-          : colors.expense;
+      // Gold, so the price is never confused with the green support line.
+      final priceColor = colors.gold;
       final p = path(observedTimes, observedValues);
       final area = Path.from(p)
         ..lineTo(g.x(observedTimes.last), 184)
@@ -1730,7 +1740,10 @@ class _GoldChartPainter extends CustomPainter {
       final label = anchor
           ? (english ? 'Base' : 'الأساس')
           : DateFormat(datePattern, english ? 'en' : 'ar')
-              .format(DateTime.fromMillisecondsSinceEpoch(stamp.toInt()));
+              .format(DateTime.fromMillisecondsSinceEpoch(stamp.toInt()))
+              // Same Latin digits as the axis and the rest of the app.
+              .replaceAllMapped(RegExp('[٠-٩]'),
+                  (m) => '${m[0]!.codeUnitAt(0) - 0x0660}');
       text(label, g.x(stamp), 202,
           size: 8,
           align: row[1] == 0

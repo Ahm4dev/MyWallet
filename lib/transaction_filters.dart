@@ -14,6 +14,13 @@ class TransactionFilters extends StatefulWidget {
   final String baseSymbol;
   final String Function(String) categoryName;
   final Future<String?> Function(String) calculator;
+
+  /// Inline mode: shown as a card inside the transactions page (like the
+  /// reports filter). Every change is applied at once through [onChanged];
+  /// there is no Apply button and no separate window.
+  final bool inline;
+  final ValueChanged<Data>? onChanged;
+  final VoidCallback? onReset;
   const TransactionFilters(
       {super.key,
       required this.wallet,
@@ -22,7 +29,10 @@ class TransactionFilters extends StatefulWidget {
       required this.type,
       required this.baseSymbol,
       required this.categoryName,
-      required this.calculator});
+      required this.calculator,
+      this.inline = false,
+      this.onChanged,
+      this.onReset});
   @override
   State<TransactionFilters> createState() => _TransactionFiltersState();
 }
@@ -68,10 +78,13 @@ class _TransactionFiltersState extends State<TransactionFilters> {
               weight: FontWeight.w600,
               minHeight: 44,
               horizontalPadding: 14,
-              onTap: () => setState(() {
-                    values[key] = e.key;
-                    values.remove(key == 'acc' ? 'accs' : 'cats');
-                  }),
+              onTap: () {
+                setState(() {
+                  values[key] = e.key;
+                  values.remove(key == 'acc' ? 'accs' : 'cats');
+                });
+                emit();
+              },
               leading: e.key.isEmpty
                   ? null
                   : accounts
@@ -88,8 +101,12 @@ class _TransactionFiltersState extends State<TransactionFilters> {
       TextField(
           key: ValueKey('form-$key'),
           controller: controllers[key],
-          autofocus: key == 'query',
-          readOnly: numeric || date,
+          autofocus: key == 'query' && !widget.inline,
+          readOnly: date || numeric && !widget.inline,
+          keyboardType: numeric && widget.inline
+              ? const TextInputType.numberWithOptions(decimal: true)
+              : null,
+          onChanged: widget.inline ? (_) => emit() : null,
           maxLength: key == 'query' ? 200 : null,
           style: const TextStyle(fontSize: 14, height: 1.4),
           decoration: InputDecoration(
@@ -101,7 +118,7 @@ class _TransactionFiltersState extends State<TransactionFilters> {
               isDense: true,
               contentPadding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
-          onTap: numeric
+          onTap: numeric && !widget.inline
               ? () {
                   FocusScope.of(context).unfocus();
                   setState(() {
@@ -120,8 +137,10 @@ class _TransactionFiltersState extends State<TransactionFilters> {
                                   walletClock(),
                           firstDate: DateTime(1900),
                           lastDate: DateTime(2150));
-                      if (result != null && mounted)
+                      if (result != null && mounted) {
                         controllers[key]!.text = dateKey(result);
+                        emit();
+                      }
                     }
                   : () => setState(() => activeNumber = null));
   bool finishNumber() {
@@ -136,6 +155,34 @@ class _TransactionFiltersState extends State<TransactionFilters> {
           () => error = tr('راجع العملية الحسابية', 'Check the expression'));
       return false;
     }
+  }
+
+  /// Inline mode: validate and hand the current values to the page.
+  void emit() {
+    if (!widget.inline) return;
+    final next = {...values};
+    for (final e in controllers.entries) next[e.key] = e.value.text.trim();
+    for (final key in ['min', 'max']) {
+      final v = '${next[key] ?? ''}';
+      if (v.isNotEmpty && double.tryParse(v) == null) {
+        setState(() => error =
+            tr('أدخل حدود مبالغ صحيحة لا تقل عن صفر', 'Enter valid nonnegative limits'));
+        return;
+      }
+    }
+    final issue = transactionFilterIssue(next);
+    setState(() => error = issue == null
+        ? null
+        : issue == 'dates'
+            ? tr('تحقق من ترتيب تاريخي البداية والنهاية', 'Check the date range')
+            : issue == 'limits'
+                ? tr('الحد الأدنى للمبلغ أكبر من الحد الأقصى',
+                    'Minimum amount exceeds maximum')
+                : tr('أدخل حدود مبالغ صحيحة لا تقل عن صفر',
+                    'Enter valid nonnegative limits'));
+    if (issue != null) return;
+    values = next;
+    widget.onChanged?.call(next);
   }
 
   void apply() {
@@ -179,6 +226,74 @@ class _TransactionFiltersState extends State<TransactionFilters> {
           widget.type == 'all' || widget.type == 'tr' || c['t'] == widget.type))
         '${c['n']}': widget.categoryName('${c['n']}')
     };
+    final body = <Widget>[
+      label('بحث', 'Search'),
+      input('query',
+          hint: tr('ابحث بالتصنيف أو الملاحظة أو الحساب…',
+              'Search category, note or account…')),
+      label('الفترة', 'Period'),
+      choices('period', {
+        '7': tr('آخر 7 أيام', 'Last 7 days'),
+        '30': tr('آخر 30 يومًا', 'Last 30 days'),
+        'm': tr('هذا الشهر', 'This month'),
+        'y': tr('هذه السنة', 'This year'),
+        'all': tr('الكل', 'All'),
+        'c': tr('مخصص', 'Custom')
+      }),
+      if (values['period'] == 'c')
+        Row(children: [
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [label('من', 'From'), input('from', date: true)])),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [label('إلى', 'To'), input('to', date: true)]))
+        ]),
+      label('الحساب', 'Account'),
+      choices('acc', {'': tr('الكل', 'All'), ...accounts}, accounts: true),
+      label('التصنيف', 'Category'),
+      choices('cat', {'': tr('الكل', 'All'), ...categories}, categories: true),
+      label('المبلغ (${widget.baseSymbol})', 'Amount (${widget.wallet.base})'),
+      Row(children: [
+        Expanded(child: input('min', hint: tr('من', 'From'), numeric: true)),
+        const SizedBox(width: 8),
+        Expanded(child: input('max', hint: tr('إلى', 'To'), numeric: true))
+      ]),
+      label('الترتيب', 'Sort'),
+      choices('sort', {
+        'new': tr('الأحدث', 'Newest'),
+        'old': tr('الأقدم', 'Oldest'),
+        'big': tr('الأعلى مبلغًا', 'Highest amount'),
+        'small': tr('الأقل مبلغًا', 'Lowest amount')
+      }),
+      const SizedBox(height: 8)
+    ];
+    if (widget.inline) {
+      return Column(
+          key: const Key('transaction-filter-card'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ...body,
+            if (error != null)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: DisplayText(error!,
+                      key: const Key('form-error'),
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: ReferencePalette.of(context).expense))),
+            ReferenceButton(
+                onPressed: () {
+                  FocusScope.of(context).unfocus();
+                  widget.onReset?.call();
+                },
+                child: DisplayText(tr('إعادة ضبط الفلاتر', 'Reset filters'),
+                    style: const TextStyle(fontSize: 13)))
+          ]);
+    }
     return SafeArea(
         top: false,
         child: Padding(
@@ -203,67 +318,7 @@ class _TransactionFiltersState extends State<TransactionFilters> {
                               child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
-                                  children: [
-                            label('بحث', 'Search'),
-                            input('query',
-                                hint: tr('ابحث بالتصنيف أو الملاحظة أو الحساب…',
-                                    'Search category, note or account…')),
-                            label('الفترة', 'Period'),
-                            choices('period', {
-                              '7': tr('آخر 7 أيام', 'Last 7 days'),
-                              '30': tr('آخر 30 يومًا', 'Last 30 days'),
-                              'm': tr('هذا الشهر', 'This month'),
-                              'y': tr('هذه السنة', 'This year'),
-                              'all': tr('الكل', 'All'),
-                              'c': tr('مخصص', 'Custom')
-                            }),
-                            if (values['period'] == 'c')
-                              Row(children: [
-                                Expanded(
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                      label('من', 'From'),
-                                      input('from', date: true)
-                                    ])),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                    child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                      label('إلى', 'To'),
-                                      input('to', date: true)
-                                    ]))
-                              ]),
-                            label('الحساب', 'Account'),
-                            choices('acc', {'': tr('الكل', 'All'), ...accounts},
-                                accounts: true),
-                            label('التصنيف', 'Category'),
-                            choices(
-                                'cat', {'': tr('الكل', 'All'), ...categories},
-                                categories: true),
-                            label('المبلغ (${widget.baseSymbol})',
-                                'Amount (${widget.wallet.base})'),
-                            Row(children: [
-                              Expanded(
-                                  child: input('min',
-                                      hint: tr('من', 'From'), numeric: true)),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                  child: input('max',
-                                      hint: tr('إلى', 'To'), numeric: true))
-                            ]),
-                            label('الترتيب', 'Sort'),
-                            choices('sort', {
-                              'new': tr('الأحدث', 'Newest'),
-                              'old': tr('الأقدم', 'Oldest'),
-                              'big': tr('الأعلى مبلغًا', 'Highest amount'),
-                              'small': tr('الأقل مبلغًا', 'Lowest amount')
-                            }),
-                            const SizedBox(height: 8)
-                          ]))),
+                                  children: body))),
                       if (error != null)
                         DisplayText(error!,
                             key: const Key('form-error'),

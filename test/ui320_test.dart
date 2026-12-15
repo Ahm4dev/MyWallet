@@ -124,7 +124,8 @@ void main() {
     h.accountFlowTransactions((h.w as Wallet).account('a')!,'in'); await t.pumpAndSettle();
     h.transactionFilters(); await t.pumpAndSettle();
     expect(find.byType(TransactionFilters),findsOneWidget);
-    await t.tap(find.text('تطبيق')); await t.pumpAndSettle();
+    expect(find.text('تطبيق'),findsNothing);
+    h.transactionFilters(); await t.pumpAndSettle();
     expect(h.txOptions['cashFlow'],'in');expect(selected(h),['transfer-in','income']);
     final chip = t.widget<InputChip>(find.byKey(const Key('tx-filter-cashFlow')));
     chip.onDeleted!(); await t.pumpAndSettle();
