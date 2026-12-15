@@ -92,6 +92,16 @@ class _HomeState extends State<WalletHome> {
   bool busy = false, archived = false;
   bool monthCumulative = true, reportCumulative = true;
   bool reportFiltersOpen = false, txFiltersOpen = false;
+  // Wraps the open filter card (it sits above the green card) so opening it
+  // scrolls the page back to the top where the card is.
+  final filterAnchor = GlobalKey();
+  void revealFilters() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = filterAnchor.currentContext;
+        if (c != null && c.mounted)
+          Scrollable.ensureVisible(c,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic);
+      });
   // Bumped when filters change from outside the open filter card (pill
   // removal, reset, drill-down) so the card reloads its values.
   int txFilterRevision = 0;
@@ -3164,10 +3174,14 @@ class _HomeState extends State<WalletHome> {
     ]));
   }
 
-  void reportFilters() =>
-      refreshView(() => reportFiltersOpen = !reportFiltersOpen);
-  void transactionFilters() =>
-      refreshView(() => txFiltersOpen = !txFiltersOpen);
+  void reportFilters() {
+    refreshView(() => reportFiltersOpen = !reportFiltersOpen);
+    if (reportFiltersOpen) revealFilters();
+  }
+  void transactionFilters() {
+    refreshView(() => txFiltersOpen = !txFiltersOpen);
+    if (txFiltersOpen) revealFilters();
+  }
 
   /// Applies values coming from the filter card or sheet.
   void applyTransactionFilters(Data r) {
@@ -3181,8 +3195,29 @@ class _HomeState extends State<WalletHome> {
     query = '${r['query'] ?? ''}';
   }
 
+  /// Title row of an open filter card, with a close button.
+  Widget filterCardHeader(VoidCallback onClose) => Row(children: [
+        ReferenceIcon('filter',
+            size: 18, color: ReferencePalette.of(context).primary),
+        const SizedBox(width: 6),
+        Expanded(
+            child: DisplayText(tr('الفلاتر', 'Filters'),
+                style: const TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w800))),
+        IconButton(
+            key: const ValueKey('close-filters'),
+            tooltip: tr('إغلاق', 'Close'),
+            onPressed: onClose,
+            icon: Icon(Icons.close_rounded,
+                size: 20, color: ReferencePalette.of(context).muted))
+      ]);
+
   Widget transactionFilterCard() => ReferenceCard(
-      child: TransactionFilters(
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+        filterCardHeader(transactionFilters),
+        TransactionFilters(
           key: ValueKey('tx-filter-card-$txFilterRevision'),
           inline: true,
           wallet: w,
@@ -3203,7 +3238,8 @@ class _HomeState extends State<WalletHome> {
                 final open = txFiltersOpen;
                 resetTransactionFilters();
                 txFiltersOpen = open;
-              })));
+              }))
+      ]));
 
   Data selectedRange({bool report = false}) {
     final options = report ? reportOptions : txOptions,
@@ -3383,6 +3419,7 @@ class _HomeState extends State<WalletHome> {
         key: const Key('report-filter-card'),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      filterCardHeader(reportFilters),
       filterLabel('الفترة', 'Period'),
       Wrap(spacing: 6, runSpacing: 6, children: [
         for (final e in {
@@ -3777,6 +3814,8 @@ class _HomeState extends State<WalletHome> {
             .toList()
         : <Data>[];
     return [
+      if (txFiltersOpen)
+        KeyedSubtree(key: filterAnchor, child: transactionFilterCard()),
       transactionHero(
           ledger: ledger,
           adjustOnly: adjustOnly,
@@ -3792,7 +3831,6 @@ class _HomeState extends State<WalletHome> {
               : ledgerNet,
           closing: ledger == null ? cash['close'] : ledgerRow?['close'] ?? 0,
           adjustment: ledgerAdjustment),
-      if (txFiltersOpen) transactionFilterCard(),
       const SizedBox(height: 10),
       ReferenceSegments(
           labels: [
@@ -6553,8 +6591,11 @@ class _HomeState extends State<WalletHome> {
           ],
           selected: reportTab,
           onChanged: (i) => refreshView(() => reportTab = i));
-    final result = <Widget>[];
-    const heroAt = 0;
+    final result = <Widget>[
+      if (reportFiltersOpen)
+        KeyedSubtree(key: filterAnchor, child: reportFilterCard()),
+    ];
+    final heroAt = result.length;
     if (reportTab == 0) {
       final daily = Map<String, dynamic>.from(q['d']),
           days = daily.entries.where((e) => n(e.value['o']) > 0).toList()
@@ -7173,17 +7214,9 @@ class _HomeState extends State<WalletHome> {
         ])));
     }
     if (result.length > heroAt) {
-      result.insertAll(heroAt + 1, [
-        reportTabs,
-        const SizedBox(height: 10),
-        if (reportFiltersOpen) reportFilterCard()
-      ]);
+      result.insertAll(heroAt + 1, [reportTabs, const SizedBox(height: 10)]);
     } else {
-      result.addAll([
-        reportTabs,
-        const SizedBox(height: 10),
-        if (reportFiltersOpen) reportFilterCard()
-      ]);
+      result.addAll([reportTabs, const SizedBox(height: 10)]);
     }
     return result;
   }
