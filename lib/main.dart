@@ -103,8 +103,8 @@ class _HomeState extends State<WalletHome> {
             : null;
         if (position != null && position.pixels > 0)
           position.animateTo(0,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOutCubic);
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutQuart);
       });
 
   /// Slot above the green card that expands into the filter card and
@@ -112,13 +112,22 @@ class _HomeState extends State<WalletHome> {
   Widget filterSlot(bool open, Widget Function() card) => KeyedSubtree(
       key: filterAnchor,
       child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          switchInCurve: Curves.easeOutCubic,
+          // Quick but soft: the card unfolds in 200ms with a decelerating
+          // curve and fades in over the first part of it; closing is a bit
+          // faster. RepaintBoundary keeps the many chips from repainting
+          // every frame.
+          duration: const Duration(milliseconds: 200),
+          reverseDuration: const Duration(milliseconds: 160),
+          switchInCurve: Curves.easeOutQuart,
           switchOutCurve: Curves.easeInCubic,
           transitionBuilder: (child, animation) => SizeTransition(
               sizeFactor: animation,
               axisAlignment: -1,
-              child: FadeTransition(opacity: animation, child: child)),
+              child: FadeTransition(
+                  opacity: CurvedAnimation(
+                      parent: animation,
+                      curve: const Interval(0, .7, curve: Curves.easeOut)),
+                  child: RepaintBoundary(child: child))),
           child: open
               ? KeyedSubtree(key: const ValueKey('filters-open'), child: card())
               : const SizedBox(
@@ -1939,7 +1948,15 @@ class _HomeState extends State<WalletHome> {
       dynamic payments,
       dynamic net,
       dynamic closing,
-      double adjustment = 0}) {
+      double adjustment = 0,
+      double carriedIn = 0,
+      double deferred = 0}) {
+    final shifted = [
+      if (carriedIn > 0)
+        '${tr('يشمل إيرادًا من الشهر السابق', 'Includes income from the previous month')}: ${money(carriedIn)}',
+      if (deferred > 0)
+        '${tr('إيراد يُحتسب في الشهر التالي', 'Income counted next month')}: ${money(deferred)}',
+    ];
     final cur = ledger?['cur'] as String?,
         monthly = txOptions['period'] == null || txOptions['period'] == 'm';
     return ReferenceCard(
@@ -2026,8 +2043,11 @@ class _HomeState extends State<WalletHome> {
                   : tr('رصيد الحساب آخر الفترة', 'Closing account balance'),
               money(closing, cur),
               note: ledger == null
-                  ? tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب',
-                      'Net = income − expenses; distinct from account balance')
+                  ? [
+                      tr('الصافي = الإيرادات − المصروفات؛ ليس رصيد الحساب',
+                          'Net = income − expenses; distinct from account balance'),
+                      ...shifted
+                    ].join('\n')
                   : adjustment != 0 && !adjustOnly
                       ? '${tr('تسويات النتائج', 'Filtered adjustments')}: ${money(adjustment, cur)}'
                       : null)
@@ -3752,23 +3772,44 @@ class _HomeState extends State<WalletHome> {
         from = '${range['from']}',
         to = '${range['to']}',
         cat = '${txOptions['cat'] ?? ''}';
-    final list = w.filteredTransactions(from, to, options: {
+    final listOptions = {
       ...txOptions,
       'type': filter,
       'acc': accFilter,
       'cat': cat,
       'query': query
-    });
-    double income = 0, expense = 0;
+    };
+    final list = w.filteredTransactions(from, to, options: listOptions);
+    // Income counts in the month it is reported in, like the reports: an
+    // income set to "next month" leaves this period and one from the month
+    // before joins it. The list below still shows entries by their date.
+    final wideFrom = from.startsWith('0001')
+        ? from
+        : '${addMonths(from, -1).substring(0, 7)}-01';
+    final recognized = wideFrom == from
+        ? list
+        : w.filteredTransactions(wideFrom, to, options: listOptions);
+    double income = 0, expense = 0, carriedIn = 0, deferred = 0;
     bool invalid = false;
-    for (final t in list) {
-      if (t['type'] == 'tr' || adj(t)) continue;
+    for (final t in recognized) {
+      if (t['type'] != 'in' || adj(t)) continue;
+      final at = w.incomeDate(t), dated = '${t['date']}';
       try {
-        if (t['type'] == 'in') {
-          income += w.txBase(t);
-        } else {
-          expense += w.txBase(t);
+        final v = w.txBase(t);
+        if (at.compareTo(from) >= 0 && at.compareTo(to) <= 0) {
+          income += v;
+          if (dated.compareTo(from) < 0) carriedIn += v;
+        } else if (dated.compareTo(from) >= 0 && dated.compareTo(to) <= 0) {
+          deferred += v;
         }
+      } catch (_) {
+        invalid = true;
+      }
+    }
+    for (final t in list) {
+      if (t['type'] == 'tr' || t['type'] == 'in' || adj(t)) continue;
+      try {
+        expense += w.txBase(t);
       } catch (_) {
         invalid = true;
       }
@@ -3831,7 +3872,9 @@ class _HomeState extends State<WalletHome> {
               ? (q['invalid'] == true ? null : n(q['i']) - n(q['o']))
               : ledgerNet,
           closing: ledger == null ? cash['close'] : ledgerRow?['close'] ?? 0,
-          adjustment: ledgerAdjustment),
+          adjustment: ledgerAdjustment,
+          carriedIn: ledger == null ? carriedIn : 0,
+          deferred: ledger == null ? deferred : 0),
       const SizedBox(height: 10),
       ReferenceSegments(
           labels: [
