@@ -74,7 +74,7 @@ class ReferenceNumberPad extends StatelessWidget {
                         key: const ValueKey('number-pad-result'),
                         height: 24,
                         child: Align(
-                            alignment: Alignment.centerRight,
+                            alignment: Alignment.center,
                             child: Text('= $result',
                                 textDirection: TextDirection.ltr,
                                 style: TextStyle(

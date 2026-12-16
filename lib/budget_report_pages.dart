@@ -1306,6 +1306,25 @@ extension _SmartInsightsCard on _HomeState {
     // 3. Fixed charges.
     if (!scope.filtered) {
       final fixed = w.fixedCosts();
+      // This month only: fixed costs usually paid by now, and what is left.
+      if (scope.monthly && from.substring(0, 7) == monthNow) {
+        final items = rows(fixed['items']);
+        final strong = items.where((i) => i['strong'] == true).toList();
+        final late = strong.where((i) => i['late'] == true).take(2);
+        for (final i in late) {
+          add(75, '⏰',
+              '${cat(i['cat'])} (${tr('نحو', 'about')} ${money(i['left'])}) ${tr('لم يُسجَّل هذا الشهر، وعادةً يُدفع حول يوم', 'is not recorded this month; it is usually paid around day')} ${i['day']}.',
+              onTap: () =>
+                  drillTransactions(type: 'out', category: '${i['cat']}'));
+        }
+        final due =
+            strong.where((i) => i['due'] == true && i['late'] != true).toList();
+        if (due.isNotEmpty) {
+          final total = due.fold<double>(0, (t, i) => t + n(i['left']));
+          add(58, '🧾',
+              '${tr('متبقٍ من المصروفات الثابتة هذا الشهر:', 'Fixed costs still due this month:')} ${names([for (final i in due.take(3)) catName('${i['cat']}')])}${due.length > 3 ? tr(' وغيرها', ' and more') : ''} ${tr('بنحو', 'about')} ${money(total)}${tr('، وهي محسوبة في توقع السيولة.', ', included in the cash forecast.')}');
+        }
+      }
       for (final c in rows(fixed['candidates'])) {
         add(45, '🔁',
             '${tr('يبدو أن', 'It looks like')} ${cat(c['cat'])} ${tr('بنحو', 'of about')} ${money(c['amount'])} ${tr('يتكرر كل شهر ولم يُسجَّل كمعاملة متكررة؛ سجّله ليدخل في التوقع والتنبيهات.', 'repeats every month but is not a recurring entry; add it so forecasts and alerts include it.')}',

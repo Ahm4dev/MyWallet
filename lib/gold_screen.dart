@@ -774,6 +774,14 @@ class _GoldScreenState extends State<GoldScreen> {
             ]),
         bottomNavigationBar: widget.navigation,
         onRefresh: load,
+        // Same swipe as the accounts page: a quick sideways flick moves to
+        // the next tab in reading order (Analysis ⇄ History).
+        onHorizontalDragEnd: (d) {
+          final v = d.primaryVelocity ?? 0;
+          if (v.abs() < 180) return;
+          final next = english ? v < 0 : v > 0;
+          if (next != historyTab) setState(() => historyTab = next);
+        },
         children: [
           Container(
               margin: const EdgeInsets.only(bottom: 10),

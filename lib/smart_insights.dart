@@ -127,8 +127,15 @@ extension SmartInsights on Wallet {
     if (n(base['months']) < 2) return empty;
     final now = _q(s, s.from, s.to);
     if (now['invalid'] == true) return empty;
-    final usual = Map<String, double>.from(base['cats']),
-        current = Map<String, dynamic>.from(now['c']),
+    // Fixed costs (rent, insurance…) follow their own calendar, not a habit.
+    final fixedCats = {
+      for (final i in fixedItems(asOf: s.to))
+        if (i['strong'] == true) '${i['cat']}'
+    };
+    final usual = Map<String, double>.from(base['cats'])
+          ..removeWhere((k, _) => fixedCats.contains(k)),
+        current = Map<String, dynamic>.from(now['c'])
+          ..removeWhere((k, _) => fixedCats.contains(k)),
         // A difference must be worth noticing: 3% of a usual month's spend.
         floor = math.max(n(base['expense']) * .03, 500.0);
     final above = <Data>[], below = <Data>[];
@@ -145,16 +152,26 @@ extension SmartInsights on Wallet {
     return {'above': above.take(3).toList(), 'below': below.take(1).toList()};
   }
 
-  /// 3. Expenses that repeat every month at about the same amount but are
-  /// not recurring rules, plus fixed costs as a share of usual income.
-  Data fixedCosts({String? asOf}) {
+  /// Categories that are usually fixed monthly costs, when they really are
+  /// paid most months (two of the last three).
+  static const fixedHints = {
+    'إيجار', 'تأمينات', 'تأمين', 'اشتراكات', 'أقساط', 'قسط', 'رسوم',
+    'Rent', 'Insurance', 'Subscriptions', 'Installments',
+  };
+
+  /// 3. Fixed monthly costs and where each stands this month.
+  ///
+  /// Sources, strongest first: recurring entries, budget items marked fixed,
+  /// expenses repeating every month at about the same amount, and rent /
+  /// insurance / subscription categories paid most months. One entry per
+  /// category: amount (a month), usual day of payment, paid so far this
+  /// month, and whether it is still due (`due`) or late (`late`).
+  List<Data> fixedItems({String? asOf}) {
     final day = asOf ?? today,
         month = day.substring(0, 7),
-        start = '${addMonths('$month-01', -3).substring(0, 7)}-01';
-    final rules = list('rec')
-        .where((r) => (r['on'] == 1 || r['on'] == true) && r['type'] == 'out')
-        .toList();
-    double perMonth(Data r) {
+        start = '${addMonths('$month-01', -3).substring(0, 7)}-01',
+        todayNumber = int.parse(day.substring(8, 10));
+    double ruleMonthly(Data r) {
       final a = account(r['acc']);
       if (a == null) return 0;
       final v = toBase(n(r['amt']), '${a['cur']}');
@@ -166,13 +183,12 @@ extension SmartInsights on Wallet {
       };
     }
 
-    // Groups: category + amount within about 5%.
-    final groups = <String, Map<String, Object>>{};
+    // Payments of the last three months and this month, by category.
+    final byCat = <String, List<Data>>{};
     for (final t in txView) {
       final date = '${t['date']}';
       if (t['type'] != 'out' ||
           adj(t) ||
-          t['rid'] != null ||
           t['amortId'] != null ||
           date.compareTo(start) < 0 ||
           date.compareTo(day) > 0) continue;
@@ -182,35 +198,124 @@ extension SmartInsights on Wallet {
       } catch (_) {
         continue;
       }
-      if (v <= 0) continue;
-      final key = '${t['cat']}|${(math.log(v) / math.log(1.05)).round()}';
-      final g = groups.putIfAbsent(
-          key,
-          () => {
-                'cat': '${t['cat']}',
-                'months': <String>{},
-                'sum': 0.0,
-                'count': 0
-              });
-      (g['months'] as Set<String>).add(date.substring(0, 7));
-      g['sum'] = (g['sum'] as double) + v;
-      g['count'] = (g['count'] as int) + 1;
+      byCat.putIfAbsent('${t['cat']}', () => []).add({
+        'date': date,
+        'v': v,
+        'rid': t['rid'],
+      });
     }
-    final candidates = <Data>[];
-    for (final g in groups.values) {
-      final months = g['months'] as Set<String>, count = g['count'] as int;
-      // In at least 3 of the last 4 months, about once a month.
-      if (months.length < 3 || count > months.length + 1) continue;
-      final amount = (g['sum'] as double) / count, cat = g['cat'] as String;
-      final covered = rules.any((r) =>
-          '${r['cat']}' == cat &&
-          (perMonth(r) - amount).abs() <= amount * .1);
-      if (covered) continue;
-      candidates.add({'cat': cat, 'amount': amount, 'months': months.length});
+    double paidThisMonth(String cat) => (byCat[cat] ?? const [])
+        .where((p) => '${p['date']}'.startsWith(month))
+        .fold(0.0, (a, p) => a + n(p['v']));
+    int? usualDay(String cat) {
+      final firsts = <String, int>{};
+      for (final p in byCat[cat] ?? const <Data>[]) {
+        final m = '${p['date']}'.substring(0, 7);
+        if (m == month) continue;
+        final d = int.parse('${p['date']}'.substring(8, 10));
+        firsts[m] = math.min(firsts[m] ?? 99, d);
+      }
+      if (firsts.isEmpty) return null;
+      final days = firsts.values.toList()..sort();
+      return days[days.length ~/ 2];
     }
-    candidates.sort((a, b) => n(b['amount']).compareTo(n(a['amount'])));
-    final fixed = rules.fold<double>(0, (t, r) => t + perMonth(r)) +
-        candidates.fold<double>(0, (t, c) => t + n(c['amount']));
+
+    final items = <String, Data>{};
+    void put(String cat, double amount, String source, {int? dayOfMonth}) {
+      if (cat.isEmpty || amount <= 0 || items.containsKey(cat)) return;
+      items[cat] = {
+        'cat': cat,
+        'amount': amount,
+        'source': source,
+        'day': dayOfMonth ?? usualDay(cat),
+      };
+    }
+
+    for (final r in list('rec')) {
+      if ((r['on'] == 1 || r['on'] == true) && r['type'] == 'out') {
+        put('${r['cat']}', ruleMonthly(r), 'rec',
+            dayOfMonth: n(r['day']).toInt() > 0 ? n(r['day']).toInt() : null);
+      }
+    }
+    for (final b in list('bud')) {
+      if (b['per'] == 'd' || !(b['fixed'] == true || b['fixed'] == 1)) {
+        continue;
+      }
+      try {
+        put('${b['cat']}', toBase(n(b['amt']), '${b['cur'] ?? base}'),
+            'budget');
+      } catch (_) {}
+    }
+    // Rent, insurance, subscriptions… paid in at least two of the last three
+    // complete months: their average month.
+    for (final cat in byCat.keys) {
+      if (!fixedHints.contains(cat)) continue;
+      final perMonth = <String, double>{};
+      for (final p in byCat[cat]!) {
+        final m = '${p['date']}'.substring(0, 7);
+        if (m != month) perMonth[m] = (perMonth[m] ?? 0) + n(p['v']);
+      }
+      if (perMonth.length >= 2) {
+        put(cat, perMonth.values.fold(0.0, (a, b) => a + b) / perMonth.length,
+            'category');
+      }
+    }
+
+    // Same amount (±5%) in at least 3 of the last 4 months, about monthly.
+    final groups = <String, Map<String, Object>>{};
+    for (final e in byCat.entries) {
+      for (final p in e.value) {
+        if (p['rid'] != null) continue;
+        final v = n(p['v']);
+        if (v <= 0) continue;
+        final key = '${e.key}|${(math.log(v) / math.log(1.05)).round()}';
+        final g = groups.putIfAbsent(key,
+            () => {'cat': e.key, 'months': <String>{}, 'sum': 0.0, 'count': 0});
+        (g['months'] as Set<String>).add('${p['date']}'.substring(0, 7));
+        g['sum'] = (g['sum'] as double) + v;
+        g['count'] = (g['count'] as int) + 1;
+      }
+    }
+    final repeating = [
+      for (final g in groups.values)
+        if ((g['months'] as Set).length >= 3 &&
+            (g['count'] as int) <= (g['months'] as Set).length + 1)
+          {
+            'cat': g['cat'],
+            'amount': (g['sum'] as double) / (g['count'] as int)
+          }
+    ]..sort((a, b) => n(b['amount']).compareTo(n(a['amount'])));
+    for (final g in repeating) {
+      put('${g['cat']}', n(g['amount']), 'repeat');
+    }
+    return [
+      for (final i in items.values)
+        () {
+          final paid = paidThisMonth('${i['cat']}'),
+              amount = n(i['amount']),
+              due = paid < amount * .8,
+              usual = i['day'] as int?;
+          return {
+            ...i,
+            // Strong: a recurring entry, a fixed budget item or a rent /
+            // insurance… category. A repeating amount alone is only a guess:
+            // it is suggested as a recurring entry, nothing more.
+            'strong': i['source'] != 'repeat',
+            'paid': paid,
+            'left': due ? amount - paid : 0.0,
+            'due': due,
+            // Usually paid by now (three days of grace) and not yet.
+            'late': due && usual != null && todayNumber > usual + 3,
+          };
+        }()
+    ]..sort((a, b) => n(b['amount']).compareTo(n(a['amount'])));
+  }
+
+  /// Expenses that look fixed but are not recurring entries yet, fixed costs
+  /// against usual income, and the fixed items themselves.
+  Data fixedCosts({String? asOf}) {
+    final day = asOf ?? today, month = day.substring(0, 7);
+    final items = fixedItems(asOf: day);
     // Usual income: the average of the last three complete months.
     var income = 0.0, months = 0;
     for (var k = 1; k <= 3; k++) {
@@ -221,8 +326,13 @@ extension SmartInsights on Wallet {
       months++;
     }
     return {
-      'candidates': candidates.take(2).toList(),
-      'fixed': fixed,
+      'items': items,
+      'candidates': [
+        for (final i in items)
+          if (i['source'] == 'repeat')
+            {'cat': i['cat'], 'amount': i['amount']}
+      ].take(2).toList(),
+      'fixed': items.fold<double>(0, (t, i) => t + n(i['amount'])),
       'usualIncome': months == 0 ? 0.0 : income / months,
     };
   }
@@ -333,12 +443,30 @@ extension SmartInsights on Wallet {
         }
       }
     }
-    // Everyday spending still expected (forecast minus what is scheduled).
+    // Fixed costs still to pay this month (rent, insurance…) that are not
+    // recurring entries: on their usual day, or tomorrow when already late.
+    var fixedOut = 0.0;
+    final tomorrow = dateKey(DateTime.parse(day).add(const Duration(days: 1)));
+    for (final i in fixedItems(asOf: day)) {
+      if (i['source'] == 'rec' || i['strong'] != true || i['due'] != true) {
+        continue;
+      }
+      final usual = i['day'] as int?;
+      var date = usual == null
+          ? last
+          : '$month-${math.min(usual, SpendingForecast.days(month)).toString().padLeft(2, '0')}';
+      if (date.compareTo(day) <= 0) date = tomorrow;
+      if (date.compareTo(last) > 0) continue;
+      add(date, -n(i['left']));
+      fixedOut += n(i['left']);
+    }
+    // Everyday spending still expected (forecast minus what is scheduled and
+    // minus the fixed costs counted above, so nothing is counted twice).
     final f = SpendingForecast.month(this, period: month);
     final scheduledInForecast = n(f?['scheduled']);
     final variable = f == null || f['remaining'] == null
         ? 0.0
-        : math.max(0.0, n(f['remaining']) - scheduledInForecast);
+        : math.max(0.0, n(f['remaining']) - scheduledInForecast - fixedOut);
     final daysLeft =
         DateTime.parse(last).difference(DateTime.parse(day)).inDays;
     var balance = start, lowest = start;
@@ -359,7 +487,8 @@ extension SmartInsights on Wallet {
       'lowest': lowest,
       'lowestDay': lowestDay,
       'shortDay': shortDay,
-      'expected': variable + recordedOut + ruleOut + debtsOut,
+      'expected': variable + recordedOut + ruleOut + debtsOut + fixedOut,
+      'fixedOut': fixedOut,
       'incoming': incoming,
       'debtsIn': debtsIn,
       'debtsOut': debtsOut,

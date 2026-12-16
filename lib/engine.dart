@@ -504,7 +504,7 @@ class Wallet {
     double spent = 0, excluded = 0, todaySpent = 0, prePlan = 0;
     bool spendMissing = false, preMissing = false;
     final seen = <String>{};
-    for (final t in transactions) {
+    for (final t in txView) {
       if (t['type'] != 'out' ||
           adj(t) ||
           t['cat'] != b['cat'] ||

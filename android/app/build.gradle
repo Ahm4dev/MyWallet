@@ -49,6 +49,8 @@ android {
     buildTypes {
         release {
             if (walletSigning != null) signingConfig = signingConfigs.release
+            // Keeps what Gson needs for scheduled reminders (see the file).
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }

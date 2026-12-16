@@ -7,7 +7,7 @@ import 'package:mywallet_flutter/reference_ui.dart';
 import 'reference_ui_test.dart' show ReferenceMemoryStorage;
 
 /// Smart insights on data with known answers (amounts in cents, USD).
-Wallet history({bool bigRent = false}) {
+Wallet history({bool bigRent = false, bool fixed = false}) {
   var c = 0;
   walletIdOverride = () => 'h${c++}';
   final w = Wallet()
@@ -31,6 +31,15 @@ Wallet history({bool bigRent = false}) {
   tx('out', 'بقالة', 2000, '2026-12-10'); // well below the usual
   for (var d = 1; d <= 5; d++) {
     tx('out', 'مطاعم', 5000, '2025-12-0$d'); // last December: 250 in all
+  }
+  if (fixed) {
+    for (final m in ['2026-09', '2026-10', '2026-11']) {
+      tx('out', 'إيجار', 200000, '$m-02'); // rent, usually on the 2nd
+      tx('out', 'تأمينات', 30000, '$m-25'); // insurance, on the 25th
+    }
+    w.s['bud'] = [
+      {'id': 'ins', 'cat': 'تأمينات', 'amt': 30000, 'cur': 'USD', 'per': 'm', 'fixed': true}
+    ];
   }
   w.s['goals'] = [
     {'id': 'g1', 'name': 'سيارة', 'target': 100000, 'saved': 40000, 'cur': 'USD'}
@@ -141,5 +150,59 @@ void main() {
     expect(home.insightsAll, isTrue);
     expect(find.textContaining('يتكرر كل شهر', findRichText: true), findsWidgets);
     expect(find.textContaining('من المتبقي لهدف', findRichText: true), findsOneWidget);
+  });
+
+  test('recognises fixed monthly costs and where they stand this month', () {
+    final items = history(fixed: true).fixedItems();
+    final rent = items.firstWhere((i) => i['cat'] == 'إيجار'),
+        insurance = items.firstWhere((i) => i['cat'] == 'تأمينات');
+    expect(rent['amount'], closeTo(200000, .01));
+    expect(rent['day'], 2);
+    expect(rent['due'], isTrue);
+    expect(rent['late'], isTrue); // the 15th, usually paid on the 2nd
+    expect(insurance['source'], 'budget');
+    expect(insurance['day'], 25);
+    expect(insurance['due'], isTrue);
+    expect(insurance['late'], isFalse);
+    // Paying the rent clears it.
+    final w = history(fixed: true);
+    w.putTx({'id': 'rent12', 'type': 'out', 'acc': 'cash', 'amt': 200000, 'date': '2026-12-14',
+      'tm': '10:00', 'cat': 'إيجار', 'to': '', 'amt2': 0, 'note': ''});
+    final paid = w.fixedItems().firstWhere((i) => i['cat'] == 'إيجار');
+    expect(paid['due'], isFalse);
+    expect(paid['late'], isFalse);
+  });
+
+  test('fixed costs are left out of the habit comparison', () {
+    final h = history(fixed: true).habitAnomalies(december);
+    final cats = [...rows(h['above']), ...rows(h['below'])].map((e) => e['cat']);
+    expect(cats, isNot(contains('إيجار'))); // unpaid rent is not "spent less"
+    expect(cats, isNot(contains('تأمينات')));
+  });
+
+  test('the cash forecast counts the fixed costs still due once', () {
+    final f = history(fixed: true).cashForecast()!;
+    expect(f['fixedOut'], closeTo(230000, .01)); // rent 2,000 + insurance 300
+    expect(n(f['end']), closeTo(n(f['start']) + n(f['incoming']) - n(f['expected']), 1));
+  });
+
+  testWidgets('the late fixed cost shows as an insight', (t) async {
+    await t.pumpWidget(WalletApp(storageOverride: ReferenceMemoryStorage(history(fixed: true)), testMode: true));
+    await t.pumpAndSettle();
+    final home = t.state(find.byType(WalletHome)) as dynamic;
+    home.refreshView(() {
+      home.tab = 4;
+      home.insightsAll = true;
+    });
+    await t.pumpAndSettle();
+    final card = find.byKey(const Key('smart-insights'));
+    await t.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    final all = t
+        .widgetList<ReferenceMoneyText>(find.descendant(of: card, matching: find.byType(ReferenceMoneyText)))
+        .map((e) => e.value)
+        .join('\n');
+    expect(all, contains('لم يُسجَّل هذا الشهر، وعادةً يُدفع حول يوم 2'));
+    expect(all, contains('متبقٍ من المصروفات الثابتة'));
   });
 }
