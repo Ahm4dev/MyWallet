@@ -356,14 +356,12 @@ extension _HomePageSections on _HomeState {
                             ? const Color(0xfffde68a)
                             : Colors.white))
               ])));
-      // The same "budget remaining" shown in the tile above and on the
-      // budget page. When the budget as a whole is overspent nothing is left
-      // to spend, so nothing is subtracted (never added back).
-      final after = available == null ||
-              budget == null ||
-              budget['remaining'] == null
+      // Exactly the budget page's "budget remaining" (overspent items count
+      // as zero), shown in the tile below and subtracted here.
+      final budgetLeft = budgetRemaining(budget);
+      final after = available == null || budgetLeft == null
           ? null
-          : available - max(0, n(budget['remaining']));
+          : available - budgetLeft;
       return ReferenceCard(
           hero: true,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
@@ -454,7 +452,7 @@ extension _HomePageSections on _HomeState {
               for (final pair in [
                 [tr('إيرادات', 'Income'), incoming],
                 [tr('مصروفات', 'Expenses'), spent],
-                [tr('متبقي الموازنة', 'Budget left'), budget?['remaining']]
+                [tr('متبقي الموازنة', 'Budget left'), budgetLeft]
               ]) ...[
                 Expanded(
                     child: Container(

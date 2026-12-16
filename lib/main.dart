@@ -2165,6 +2165,19 @@ class _HomeState extends State<WalletHome> {
                 }))));
   }
 
+  /// The budget page's "budget remaining": the engine's total with
+  /// overspent items counted as zero; null when any item is unknown.
+  double? budgetRemaining(Data? budget) {
+    if (budget == null) return null;
+    try {
+      // Same figure as the budget page (cached for the build).
+      final value = w.budget(monthNow)['remainingPositive'];
+      return value == null ? null : n(value);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Data? knownBudget(String m) {
     if (w.list('bud').isEmpty) return null;
     try {

@@ -667,6 +667,14 @@ class Wallet {
       'items': items,
       'other': other,
       'allSpend': all['invalid'] == true ? null : all['o'],
+      // What is left to spend: an overspent item counts as zero (its excess
+      // is not taken from the other items). Shown as "budget remaining".
+      'overspent': items.any((i) => i['remaining'] == null)
+          ? null
+          : moneyRound(
+              items.fold(0.0, (v, i) => v + max(0, -n(i['remaining']))), base),
+      'overspentItems':
+          items.where((i) => i['remaining'] != null && n(i['remaining']) < 0).length,
       'remainingPositive': items.any((i) => i['remaining'] == null)
           ? null
           : moneyRound(

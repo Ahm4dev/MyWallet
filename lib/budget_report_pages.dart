@@ -55,6 +55,10 @@ extension _BudgetReportPageSections on _HomeState {
   List<Widget> budgetPage() {
     final total = w.budget(month),
         items = rows(total['items']),
+        // Budget remaining: overspent items count as zero.
+        remaining = total['remainingPositive'],
+        overspent = n(total['overspent']),
+        overItems = n(total['overspentItems']).toInt(),
         left = month == monthNow
             ? SpendingForecast.days(month) - DateTime.parse(today).day + 1
             : 0,
@@ -83,8 +87,7 @@ extension _BudgetReportPageSections on _HomeState {
                 children: [
                   heroHeader(tr('المتبقي من الموازنة', 'Budget remaining'),
                       null, heroMonthChip()),
-                  heroAmount(money(total['remaining']),
-                      negative: n(total['remaining']) < 0),
+                  heroAmount(money(remaining)),
                   heroProgress(
                       n(percent) / 100,
                       n(percent) > 100
@@ -103,13 +106,23 @@ extension _BudgetReportPageSections on _HomeState {
                   if (left > 0)
                     heroRow(
                         tr('حصة كل يوم متبق', 'Share per remaining day'),
-                        total['remaining'] == null
+                        remaining == null
                             ? '—'
                             : fmt(moneyRound(
-                                n(total['remaining']) / left, w.base)),
-                        warn: n(total['remaining']) < 0,
+                                n(remaining) / left, w.base)),
                         note:
-                            '${tr('المتبقي ÷', 'Remaining ÷')} $left ${tr('يومًا شاملة اليوم', 'days incl. today')}')
+                            '${tr('المتبقي ÷', 'Remaining ÷')} $left ${tr('يومًا شاملة اليوم', 'days incl. today')}'),
+                  // The excess of overspent items, shown apart: it is not
+                  // taken from what is left in the other items.
+                  if (overItems > 0)
+                    heroRow(
+                        overItems == 1
+                            ? tr('تجاوز في بند واحد', 'Over budget in 1 item')
+                            : '${tr('تجاوز في', 'Over budget in')} $overItems ${tr('بنود', 'items')}',
+                        fmt(overspent),
+                        warn: true,
+                        note: tr('لا يُخصم من متبقي الموازنة',
+                            'Not deducted from the budget remaining'))
                 ])),
       ReferenceCard(
           child:
