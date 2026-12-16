@@ -364,6 +364,41 @@ extension ReferenceSecondaryPages on _HomeState {
     }
   }
 
+  bool get backupsEncrypted => validBackupKey(widget.app.backupKey);
+
+  /// Sets or changes the password of backups (PIN first when one is set).
+  Future<void> chooseBackupPassword() async {
+    if (!await verifyPin() || !mounted) return;
+    final password = await askBackupPassword(context, english: en, create: true);
+    if (password == null || !mounted) return;
+    try {
+      setBusy(true);
+      final key = await createBackupKey(password);
+      await widget.app.setBackupKey(key);
+      message(backupsEncrypted
+          ? tr('ستُشفَّر النسخ الاحتياطية من الآن. النسخ السابقة تبقى بكلمة مرورها القديمة أو بدون تشفير.',
+              'Backups are encrypted from now on. Earlier backups keep their old password or stay unencrypted.')
+          : tr('تعذّر حفظ كلمة المرور', 'Could not save the password'));
+      if (autoBackupEnabled(w)) await maybeAutoBackup(now: true);
+    } catch (e) {
+      message('${tr('تعذّر حفظ كلمة المرور', 'Could not save the password')}: $e',
+          error: true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  Future<void> removeBackupPassword() async {
+    if (!await confirm(
+        tr('إيقاف تشفير النسخ؟', 'Stop encrypting backups?'),
+        tr('النسخ التالية ستُحفظ بدون تشفير، ويستطيع أي شخص يصل إلى الملف قراءة بياناتك. النسخ المشفرة الموجودة تبقى بحاجة إلى كلمة مرورها.',
+            'Later backups are saved unencrypted and anyone with the file can read your data. Existing encrypted backups still need their password.'))) {
+      return;
+    }
+    if (!await verifyPin() || !mounted) return;
+    await widget.app.setBackupKey(null);
+  }
+
   String backupTime(dynamic ms) {
     if (n(ms) <= 0) return tr('لم تتم بعد', 'Not yet');
     final d = DateTime.fromMillisecondsSinceEpoch(n(ms).toInt());
@@ -376,9 +411,13 @@ extension ReferenceSecondaryPages on _HomeState {
           return ReferenceSection(
               key: const ValueKey('auto-backup'),
               title: tr('🔁 النسخ الاحتياطي التلقائي', '🔁 Automatic backup'),
-              description: tr(
-                  'نسخة كاملة بصيغة JSON تُحفظ تلقائيًا في مجلد تختاره (مثل مجلد مزامن مع Google Drive). الملف غير مشفر، فاختر مجلدًا آمنًا. يتم النسخ عند فتح التطبيق إذا حان موعده.',
-                  'A full JSON backup saved automatically to a folder you choose (for example one synced with Google Drive). The file is not encrypted, so pick a safe folder. It runs when the app is open and a backup is due.'),
+              description: backupsEncrypted
+                  ? tr(
+                      'نسخة كاملة بصيغة JSON تُحفظ تلقائيًا في مجلد تختاره (مثل مجلد مزامن مع Google Drive)، مشفرة بكلمة مرور النسخ. يتم النسخ عند فتح التطبيق إذا حان موعده.',
+                      'A full JSON backup saved automatically to a folder you choose (for example one synced with Google Drive), encrypted with your backup password. It runs when the app is open and a backup is due.')
+                  : tr(
+                      'نسخة كاملة بصيغة JSON تُحفظ تلقائيًا في مجلد تختاره (مثل مجلد مزامن مع Google Drive). الملف غير مشفر ما لم تضع كلمة مرور للنسخ أدناه. يتم النسخ عند فتح التطبيق إذا حان موعده.',
+                      'A full JSON backup saved automatically to a folder you choose (for example one synced with Google Drive). The file is not encrypted unless you set a backup password below. It runs when the app is open and a backup is due.'),
               children: [
                 ReferenceSettingRow(tr('المجلد', 'Folder'),
                     control: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -442,6 +481,37 @@ extension ReferenceSecondaryPages on _HomeState {
                 ]
               ]);
         }),
+        ReferenceSection(
+            key: const ValueKey('backup-password'),
+            title: tr('🔐 تشفير النسخ الاحتياطية', '🔐 Backup encryption'),
+            description: backupsEncrypted
+                ? tr(
+                    'النسخ التلقائية وتصدير JSON مشفرة بكلمة مرور (AES-256). احتفظ بكلمة المرور في مكان آمن؛ لا يمكن فتح النسخ بدونها. ملف Excel لا يُشفَّر.',
+                    'Automatic backups and JSON exports are encrypted with a password (AES-256). Keep the password safe; the backups cannot be opened without it. Excel files are not encrypted.')
+                : tr(
+                    'ضع كلمة مرور لتشفير النسخ التلقائية وتصدير JSON، فلا يقرأها من يصل إلى الملف. ملف Excel لا يُشفَّر.',
+                    'Set a password to encrypt automatic backups and JSON exports so nobody who gets the file can read it. Excel files are not encrypted.'),
+            children: [
+              kv(tr('الحالة', 'Status'),
+                  backupsEncrypted
+                      ? tr('مشفرة بكلمة مرور', 'Password protected')
+                      : tr('غير مشفرة', 'Not encrypted')),
+              Row(children: [
+                Expanded(
+                    child: sb(
+                        backupsEncrypted
+                            ? tr('تغيير كلمة المرور', 'Change password')
+                            : tr('وضع كلمة مرور', 'Set a password'),
+                        chooseBackupPassword,
+                        primary: !backupsEncrypted)),
+                if (backupsEncrypted) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: sb(tr('إيقاف التشفير', 'Turn off'),
+                          removeBackupPassword))
+                ]
+              ])
+            ]),
         for (final kind in ['Excel', 'JSON'])
           ReferenceSection(
               title: kind == 'Excel' ? '📊 Excel' : '🗂️ JSON',
@@ -457,7 +527,8 @@ extension ReferenceSecondaryPages on _HomeState {
                       widget.app.allowExternalFlow();
                       final completed = kind == 'Excel'
                           ? await exportExcel(w)
-                          : await exportJson(w);
+                          : await exportJson(w,
+                              backupKey: await widget.app.loadedBackupKey());
                       if (completed)
                         await change(
                             () => w.s['bk'] =
@@ -480,8 +551,8 @@ extension ReferenceSecondaryPages on _HomeState {
         ReferenceSection(
             title: tr('🔒 الأمان', '🔒 Security'),
             description: tr(
-                'بيانات التطبيق على Android محفوظة بتشفير الجهاز، ورمز PIN يقفل الواجهة. النسخ المصدرة بصيغة JSON غير مشفرة؛ احفظها في مكان آمن.',
-                'Android app data uses device encryption; the PIN locks the interface. JSON exports are unencrypted.'),
+                'بيانات التطبيق على Android محفوظة بتشفير الجهاز، ورمز PIN يقفل الواجهة. لتشفير النسخ المصدرة ضع كلمة مرور للنسخ في صفحة النسخ الاحتياطي.',
+                'Android app data uses device encryption; the PIN locks the interface. To encrypt exported backups, set a backup password on the Backup page.'),
             children: [
               stoggle(
                   tr('قفل التطبيق', 'App lock'),

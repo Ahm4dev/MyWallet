@@ -307,10 +307,10 @@ void main() {
           };
           metrics[jsonEncode(metric)] = metric;
         }
-        if (position == null || position!.pixels >= position!.maxScrollExtent)
+        if (position == null || position.pixels >= position.maxScrollExtent)
           break;
-        position!.jumpTo((position!.pixels + position!.viewportDimension * .8)
-            .clamp(0, position!.maxScrollExtent));
+        position.jumpTo((position.pixels + position.viewportDimension * .8)
+            .clamp(0, position.maxScrollExtent));
         await t.pumpAndSettle();
         expect(t.takeException(), isNull, reason: route);
       }

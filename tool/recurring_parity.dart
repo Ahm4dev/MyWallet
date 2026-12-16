@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/integrity.dart';
 import 'analytics_parity.dart' show compare;
+import 'fixture_zone.dart';
 
-void main() {
+void main(List<String> args) {
+  if (runInFixtureZone(args)) return;
   final f = jsonDecode(
       File('test/recurring_parity_fixtures.json').readAsStringSync());
   walletClock = () => DateTime(2026, 12, 9, 15);
