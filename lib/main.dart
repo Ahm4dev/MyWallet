@@ -52,6 +52,7 @@ import 'backup_crypto.dart';
 import 'backup_password_ui.dart';
 import 'smart_insights.dart';
 import 'expense_nature.dart';
+import 'financial_advisor.dart';
 
 part 'app_shell.dart';
 part 'secondary_pages.dart';

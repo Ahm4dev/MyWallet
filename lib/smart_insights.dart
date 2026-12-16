@@ -177,7 +177,10 @@ extension SmartInsights on Wallet {
   /// insurance / subscription categories paid most months. One entry per
   /// category: amount (a month), usual day of payment, paid so far this
   /// month, and whether it is still due (`due`) or late (`late`).
-  List<Data> fixedItems({String? asOf}) {
+  List<Data> fixedItems({String? asOf}) =>
+      remember('fi|${asOf ?? today}', () => _fixedItems(asOf ?? today));
+
+  List<Data> _fixedItems(String? asOf) {
     final day = asOf ?? today,
         month = day.substring(0, 7),
         start = '${addMonths('$month-01', -3).substring(0, 7)}-01',

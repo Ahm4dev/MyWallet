@@ -1215,10 +1215,10 @@ extension _SmartInsightsCard on _HomeState {
         };
         return essential
             ? ('🧭',
-                '${tr('بوتيرتك المعتادة سيصل', 'At your usual pace')} $c ${tr('إلى نحو', 'will reach about')} ${money(f['projected'])} ${tr('من موازنة', 'of a budget of')} ${money(f['budget'])}. ${tr('ليبقى ضمنها خصّص له نحو', 'To stay within it, allow about')} ${money(f['weekly'])} ${tr('أسبوعيًا لبقية الشهر.', 'a week for the rest of the month.')}$cause',
+                '${tr('بوتيرتك المعتادة سيصل', 'At your usual pace')} $c ${tr('إلى نحو', 'will reach about')} ${money(f['projected'])} ${tr('من موازنة', 'of a budget of')} ${money(f['budget'])}.$cause ${tr('ليبقى ضمنها خصّص له نحو', 'To stay within it, allow about')} ${money(f['weekly'])} ${tr('أسبوعيًا لبقية الشهر.', 'a week for the rest of the month.')}',
                 false)
             : ('🧭',
-                '${tr('بوتيرتك الحالية سيتجاوز', 'At this pace')} $c ${tr('موازنته (المتوقع', 'will go over budget (expected')} ${money(f['projected'])} ${tr('من', 'of')} ${money(f['budget'])}). ${tr('المتبقي فيه', 'What is left is')} ${money(f['left'])}${tr('، أي نحو', ', about')} ${money(f['weekly'])} ${tr('أسبوعيًا حتى نهاية الشهر.', 'a week until month end.')}$cause',
+                '${tr('بوتيرتك الحالية سيتجاوز', 'At this pace')} $c ${tr('موازنته (المتوقع', 'will go over budget (expected')} ${money(f['projected'])} ${tr('من', 'of')} ${money(f['budget'])}).$cause ${tr('المتبقي فيه', 'What is left is')} ${money(f['left'])}${tr('، أي نحو', ', about')} ${money(f['weekly'])} ${tr('أسبوعيًا حتى نهاية الشهر.', 'a week until month end.')}',
                 true);
       case 'unrealistic':
         final kind = switch (nature) {
@@ -1307,6 +1307,178 @@ extension _SmartInsightsCard on _HomeState {
     return null;
   }
 
+  /// A date as "20 December", in the app's digits.
+  String adviserDate(String d) {
+    final date = DateTime.parse(d);
+    return '${adviserNumber(date.day)} ${DateFormat('MMMM', en ? 'en' : 'ar').format(date)}';
+  }
+
+  /// A whole number (or one decimal) in the app's digits.
+  String adviserNumber(num v, {int decimals = 0}) {
+    final s = v.toStringAsFixed(decimals);
+    return w.s['nfmt'] == 'hindi' && !en
+        ? s.split('').map((c) => RegExp(r'\d').hasMatch(c) ? '٠١٢٣٤٥٦٧٨٩'[int.parse(c)] : c == '.' ? '٫' : c).join()
+        : s;
+  }
+
+  /// "5 أيام", "11 يومًا", "يومان"… with Arabic counted-noun rules.
+  String adviserDays(num v) => adviserCount(v, 'يوم', 'يومين', 'أيام', 'يومًا', 'day', 'days');
+  String adviserMonths(num v, {int decimals = 0}) => decimals > 0 && v != v.roundToDouble()
+      ? '${adviserNumber(v, decimals: decimals)} ${tr(v <= 10 ? 'أشهر' : 'شهرًا', 'months')}'
+      : adviserCount(v.round(), 'شهر', 'شهرين', 'أشهر', 'شهرًا', 'month', 'months');
+  String adviserCount(num v, String one, String two, String few, String many,
+      String enOne, String enMany) {
+    final k = v.round();
+    if (en) return '${adviserNumber(k)} ${k == 1 ? enOne : enMany}';
+    if (k == 1) return '$one ${tr('واحد', '')}'.trim();
+    if (k == 2) return two;
+    return '${adviserNumber(k)} ${k <= 10 ? few : many}';
+  }
+
+  String adviserPct(num share) => '${adviserNumber((share * 100).round())}%';
+
+  String adviserNames(List<String> list) => list.length <= 1
+      ? list.join()
+      : '${list.sublist(0, list.length - 1).join(tr('، ', ', '))} ${tr('و', 'and ')}${list.last}';
+
+  /// The adviser's sentence for one fact: icon and text.
+  (String, String)? adviserText(Data f) {
+    String cat(Object? c) => '${catIcon('$c', 'out')} ${catName('$c')}';
+    String inCat(Object? c) => '${catIcon('$c', 'in')} ${catName('$c')}';
+    switch (f['kind']) {
+      case 'prepaid-funds':
+        return ('🧾',
+            '${tr('رصيد', 'The balance of')} «${f['name']}» ${tr('المدفوع مقدمًا لا يكفي لإكمال خطة استهلاكه؛ موّله أو عدّل الخطة حتى تبقى مصروفات', 'prepaid does not cover the rest of its plan; fund it or adjust the plan so the expenses of')} ${cat(f['cat'])} ${tr('صحيحة.', 'stay right.')}');
+      case 'prepaid-ending':
+        return ('🔄',
+            '${tr('تنتهي تغطية', 'The prepaid coverage of')} «${f['name']}» ${tr('المدفوعة مقدمًا نحو', 'ends around')} ${adviserDate('${f['end']}')}${tr('، والتجديد المتوقع نحو', ', and renewal is likely about')} ${money(f['renewal'])} ${tr('دفعة واحدة', 'at once')}${f['perMonth'] == null ? tr('؛ جهّز المبلغ من الآن.', '; have it ready now.') : '${tr('؛ تجنيب', '; setting aside')} ${money(f['perMonth'])} ${tr('شهريًا من الآن يجعله بلا ضغط.', 'a month from now takes the pressure off.')}'}');
+      case 'accrued':
+        final parts = [
+          for (final a in rows(f['items']))
+            '«${a['name']}»${rows(f['items']).length > 1 ? ' ${money(a['amount'])}' : ''}${a['age'] == null ? '' : ' ${tr('منذ', 'for')} ${adviserDays(n(a['age']))}'}'
+        ];
+        return ('📎',
+            '${tr('عليك', 'You owe')} ${money(f['amount'])} ${tr('مصروفات مستحقة لم تُسدد بعد', 'in accrued expenses not paid yet')} (${parts.join(tr('، ', ', '))}). ${tr('هي التزام حقيقي، فالسيولة الفعلية بعد سدادها', 'They are a real obligation: cash after paying them is')} ${money(f['cashAfter'])}.');
+      case 'payable-overdue':
+        return ('⛔',
+            n(f['count']) > 1
+                ? '${tr('تأخرت', '')} ${adviserNumber(n(f['count']))} ${tr('أقساط لـ', 'installments to')} ${f['who']} ${tr('بإجمالي', 'are overdue, totalling')} ${money(f['amount'])}${tr('، أقدمها منذ', ', the oldest by')} ${adviserDays(n(f['late']))}${tr('. سدادها أولوية قبل أي إنفاق مرن حتى لا تتراكم.', '. Paying them comes before any flexible spending, so they do not pile up.')}'
+                : '${tr('المستحق لـ', 'What you owe')} ${f['who']} (${money(f['amount'])}) ${tr('متأخر منذ', 'is overdue by')} ${adviserDays(n(f['late']))}${tr('؛ سداده أولوية قبل أي إنفاق مرن.', '; paying it comes before any flexible spending.')}');
+      case 'receivable-overdue':
+        return ('🤝',
+            '${f['who']} ${tr('متأخر في سداد', 'is late paying you')} ${money(f['amount'])} ${tr('لك منذ', 'by')} ${adviserDays(n(f['late']))}${tr('. التذكير الآن أسهل من لاحقًا، ولا تبنِ خطة الشهر على هذا المبلغ.', '. A reminder now is easier than later; do not build this month\'s plan on it.')}');
+      case 'debt-load':
+        return ('⚖️',
+            '${tr('أقساطك نحو', 'Your installments are about')} ${money(f['monthly'])} ${tr('شهريًا، أي', 'a month, that is')} ${adviserPct(n(f['ratio']))} ${tr('من دخلك المعتاد.', 'of your usual income.')} ${n(f['ratio']) >= .5 ? tr('هذا عبء مرتفع: تجنّب أي التزام جديد، وإن استطعت فعجّل سداد الأعلى تكلفة.', 'That is a heavy load: avoid any new commitment and, if you can, pay off the costliest first.') : tr('المستوى الآمن عادةً أقل من 35%؛ تجنّب التزامات جديدة حتى ينخفض.', 'A safe level is usually under 35%; avoid new commitments until it drops.')}');
+      case 'debt-ending':
+        return ('🏁',
+            '${n(f['left']) == 1 ? tr('يتبقى قسط واحد على', 'One installment is left on') : tr('يتبقى قسطان على', 'Two installments are left on')} ${f['who']}${tr('، آخرها في', ', the last on')} ${adviserDate('${f['end']}')}. ${tr('بعدها يتحرر', 'After that')} ${money(f['monthly'])} ${tr('شهريًا؛ وجّهه للادخار من أول شهر قبل أن يذوب في الإنفاق.', 'a month is free; send it to savings from the first month before it melts into spending.')}');
+      case 'income-late':
+        return ('⏳',
+            '${inCat(f['cat'])} ${tr('المعتاد (نحو', 'usually arrives (about')} ${money(f['amount'])} ${tr('حول يوم', 'around day')} ${adviserNumber(n(f['day']))}) ${tr('لم يُسجَّل بعد، متأخرًا', 'and is not recorded yet,')} ${adviserDays(n(f['late']))}${tr('. إن وصل فسجّله؛ وإن تأخر فعلًا فأجّل الإنفاق المرن حتى يصل.', ' late. If it came, record it; if it is really late, hold flexible spending until it does.')}');
+      case 'fixed-late':
+        return ('⏰',
+            '${cat(f['cat'])} (${tr('نحو', 'about')} ${money(f['amount'])}) ${tr('لم يُسجَّل هذا الشهر، وعادةً يُدفع حول يوم', 'is not recorded this month; it is usually paid around day')} ${adviserNumber(n(f['day']))}. ${f['nature'] == ExpenseNature.bill ? tr('تأكد من سداد الفاتورة تجنبًا للغرامة أو الانقطاع.', 'Make sure the bill is paid to avoid a fine or a cut-off.') : tr('إن دفعته فسجّله لتبقى الأرقام صحيحة، وإلا فهو محسوب في توقع السيولة.', 'If you paid it, record it; otherwise it is counted in the cash forecast.')}');
+      case 'annual-ahead':
+        return ('📆',
+            '${tr('قبل عام دفعت', 'A year ago you paid')} ${money(f['amount'])} ${tr('لـ', 'for')} ${cat(f['cat'])} ${tr('في', 'on')} ${adviserDate('${f['lastDate']}')}. ${tr('إن كان سنويًا (تأمين، رسوم، تجديد) فموعده نحو', 'If it is yearly (insurance, fees, a renewal), it is due around')} ${adviserDate('${f['date']}')}${tr('؛ احسبه من الآن.', '; plan for it now.')}');
+      case 'savings-chance':
+        return ('💡',
+            '${tr('لو عاد', 'Bringing')} ${adviserNames([for (final c in f['cats']) catName('$c')])} ${tr('إلى معدلك المعتاد لبقي معك نحو', 'back to your usual level would keep about')} ${money(f['amount'])} ${tr('إضافية هذا الشهر.', 'more this month.')}');
+      case 'budget-above-income':
+        return ('🧮',
+            '${tr('مجموع الموازنة', 'Your budget total')} (${money(f['plan'])}) ${tr('أكبر من دخلك المعتاد', 'is above your usual income')} (${money(f['income'])}). ${tr('موازنة تتجاوز الدخل عجز مخطط؛ ابدأ التخفيض من البنود المرنة.', 'A budget above income is a planned deficit; trim the flexible items first.')}');
+      case 'unbudgeted':
+        return ('🗂️',
+            '${money(f['amount'])} ${tr('من إنفاقك هذا الشهر', 'of this month\'s spending')} (${adviserPct(n(f['share']))}) ${tr('خارج الموازنة، أكبره:', 'is outside the budget, mostly:')} ${adviserNames([for (final c in f['cats']) catName('$c')])}. ${tr('إضافة بنود لها تجعل الموازنة تعكس واقعك.', 'Budget items for them make the budget match reality.')}');
+      case 'goal-gap':
+        return ('🎯',
+            '${tr('هدف', 'The goal')} «${f['name']}» ${tr('يحتاج نحو', 'needs about')} ${money(f['need'])} ${tr('شهريًا حتى', 'a month until')} ${monthLabel('${f['date']}'.substring(0, 7))}${tr('، بينما متوسط ادخارك', ', while you save on average')} ${money(f['saving'])}${tr('؛ الفجوة', '; the gap is')} ${money(f['gap'])} ${tr('شهريًا. زِد الادخار بهذا القدر أو أجّل الموعد.', 'a month. Save that much more or move the date.')}');
+      case 'goal-on-track':
+        return ('🎯',
+            '${tr('هدف', 'The goal')} «${f['name']}» ${tr('على المسار: يحتاج', 'is on track: it needs')} ${money(f['need'])} ${tr('شهريًا حتى', 'a month until')} ${monthLabel('${f['date']}'.substring(0, 7))}${tr('، ومتوسط ادخارك', ', and your average saving of')} ${money(f['saving'])} ${tr('يغطيه.', 'covers it.')}');
+      case 'goal-pace':
+        return ('🎯',
+            '${tr('بمعدل ادخارك الحالي', 'At your current saving')} (${money(f['saving'])} ${tr('شهريًا) يكتمل هدف', 'a month), the goal')} «${f['name']}» ${tr('خلال نحو', 'completes in about')} ${adviserMonths(n(f['monthsAtPace']))}.');
+      case 'emergency-low':
+        return ('🛟',
+            '${tr('سيولتك تغطي أقل من شهر من مصروفاتك الأساسية', 'Your cash covers less than a month of essential costs')} (${money(f['essentials'])} ${tr('شهريًا: الثابت والفواتير والأساسيات والأقساط). اجعل أولويتك احتياطي طوارئ يبلغ', 'a month: fixed costs, bills, essentials and installments). Make an emergency reserve of')} ${money(f['target'])} ${tr('(3 أشهر).', '(3 months) the priority.')}');
+      case 'emergency-build':
+        return ('🛟',
+            '${tr('سيولتك تغطي نحو', 'Your cash covers about')} ${adviserMonths(n(f['months']), decimals: 1)} ${tr('من المصروفات الأساسية. المستوى الآمن 3 إلى 6 أشهر، أي', 'of essential costs. A safe level is 3 to 6 months, at least')} ${money(f['target'])} ${tr('على الأقل.', '.')}');
+      case 'emergency-strong':
+        return ('🛟',
+            '${tr('احتياطيك يغطي نحو', 'Your reserve covers about')} ${adviserMonths(n(f['months']), decimals: 1)} ${tr('من المصروفات الأساسية، وهو مستوى قوي؛ ما يزيد عن 6 أشهر يمكن توجيهه لأهدافك أو استثماره.', 'of essential costs, a strong level; anything above 6 months can go to your goals or be invested.')}');
+      case 'spending-shape':
+        final saving = n(f['saving']);
+        return ('🧭',
+            '${tr('في آخر 3 أشهر ذهب من دخلك', 'Over the last 3 months your income went')} ${adviserPct(n(f['needs']))} ${tr('للاحتياجات، و', 'to needs,')} ${adviserPct(n(f['wants']))} ${tr('للرغبات', 'to wants')}${n(f['giving']) > 0.005 ? '${tr('، و', ', ')}${adviserPct(n(f['giving']))} ${tr('للعطاء', 'to giving')}' : ''}${tr('، و', ' and')} ${adviserPct(saving)} ${tr('ادخار. المرجع الشائع 50/30/20', 'to savings. The common guide is 50/30/20')}${saving < .1 ? tr('؛ رفع الادخار يبدأ من الرغبات.', '; raising savings starts with wants.') : saving >= .2 ? tr('؛ ادخارك أعلى من المرجع.', '; you save more than that.') : '.'}');
+      case 'make-recurring':
+        final list = [for (final c in rows(f['items'])) '${cat(c['cat'])} (${money(c['amount'])})'];
+        return ('🔁',
+            '${adviserNames(list)} ${list.length > 1 ? tr('تتكرر', 'repeat') : tr('يتكرر', 'repeats')} ${tr('كل شهر بنفس المبلغ تقريبًا ولم تُسجَّل كمعاملات متكررة؛ تسجيلها يدخلها في التوقعات والتنبيهات تلقائيًا.', 'every month at about the same amount but are not recurring entries; adding them puts them in forecasts and alerts.')}');
+      case 'review-shape':
+        return ('🧭',
+            '${tr('توزيع مصروفات الفترة: ثابتة وفواتير', 'Spending in this period: fixed costs and bills')} ${adviserPct(n(f['committed']))}${tr('، أساسية', ', essentials')} ${adviserPct(n(f['needs']))}${tr('، مرنة وموسمية', ', flexible and seasonal')} ${adviserPct(n(f['wants']))}${n(f['giving']) > 0.005 ? '${tr('، عطاء', ', giving')} ${adviserPct(n(f['giving']))}' : ''}.');
+      case 'review-change':
+        final delta = n(f['delta']), drivers = rows(f['drivers']);
+        return (delta > 0 ? '📈' : '📉',
+            '${delta > 0 ? tr('المصروفات أعلى بـ', 'Spending is up by') : tr('المصروفات أقل بـ', 'Spending is down by')} ${money(delta.abs())} ${tr('عن الفترة السابقة', 'on the period before')}'
+            '${drivers.isEmpty ? '.' : '${tr('؛ أكثر الأسباب: ', '; mostly: ')}${drivers.map((d) => '${cat(d['cat'])} (${d['delta'] > 0 ? '+' : '−'}${money(n(d['delta']).abs())}${switch (d['timing'] == true ? 'timing' : d['nature']) {
+                'timing' => tr('، توقيت دفع', ', payment timing'),
+                ExpenseNature.seasonal => tr('، موسمي', ', seasonal'),
+                ExpenseNature.irregular => tr('، طارئ', ', unplanned'),
+                ExpenseNature.giving => tr('، عطاء', ', giving'),
+                _ => ''
+              }})').join(tr('، ', ', '))}.'}');
+      case 'review-budget':
+        final over = rows(f['over']);
+        if (over.isEmpty) {
+          return ('✅', tr('التزمت بالموازنة في كل البنود.', 'You stayed within budget on every item.'));
+        }
+        final essentialOver = over.any((o) => o['nature'] == ExpenseNature.essential);
+        return ('📊',
+            '${tr('تجاوزت', 'Over budget on')} ${adviserNumber(n(f['overCount']))} ${n(f['overCount']) == 1 ? tr('بند', 'item') : tr('بنود', 'items')}: ${over.map((o) => '${cat(o['cat'])} (+${money(o['excess'])})').join(tr('، ', ', '))}.${essentialOver ? tr(' تكرار تجاوز بند أساسي يعني أن موازنته تحتاج مراجعة لا لومًا.', ' An essential that keeps going over needs a new budget, not blame.') : ''}');
+      case 'review-year':
+        final delta = n(f['delta']), before = n(f['previous']);
+        return ('📅',
+            '${tr('مقارنة بنفس الفترة من العام الماضي: المصروفات', 'Against the same period last year, spending is')} ${delta > 0 ? tr('أعلى', 'higher') : tr('أقل', 'lower')} ${tr('بـ', 'by')} ${adviserPct(before == 0 ? 0 : delta.abs() / before)} (${delta > 0 ? '+' : '−'}${money(delta.abs())})${f['cat'] == null ? '.' : '${tr('، أكثرها في', ', mostly in')} ${cat(f['cat'])}.'}');
+    }
+    // Category facts: worded by their nature.
+    final worded = adviceText(f,
+        cat: cat, pct: (v) => adviserPct(v.abs() / 100), names: adviserNames);
+    return worded == null ? null : (worded.$1, worded.$2);
+  }
+
+  /// The headline: one verdict for the month, or for a finished period.
+  String adviserHeadline(Data h, {required bool current}) {
+    final month = '${h['month'] ?? ''}';
+    final label = month.isEmpty ? '' : monthLabel(month);
+    if (!current) {
+      final saving = n(h['saving']);
+      return '${tr('خلاصة الفترة: دخل', 'This period: income')} ${money(h['income'])}${tr('، مصروفات', ', spending')} ${money(h['expense'])}${tr('، و', ', and')}${saving >= 0 ? '${tr('ادخار', 'saved')} ${money(saving)}${h['rate'] == null ? '' : ' (${adviserPct(n(h['rate']))})'}' : '${tr('عجز', 'a deficit of')} ${money(-saving)}'}.';
+    }
+    final rate = h['rate'] == null ? null : n(h['rate']),
+        usual = h['usualRate'] == null ? null : n(h['usualRate']);
+    final verdict = switch (h['status']) {
+      'short' => '${tr('السيولة لن تكفي حتى نهاية الشهر: متوقع أن تنفد نحو', 'Cash will not last the month: it is expected to run out around')} ${adviserDate('${h['shortDay']}')}${tr('، وأدنى رصيد متوقع', ', with a low of')} ${money(h['lowest'])}.',
+      'deficit' => '${tr('متوقع أن تتجاوز مصروفات', 'Spending in')} $label ${tr('دخله بنحو', 'is expected to exceed income by about')} ${money(-n(h['saving']))}: ${tr('دخل', 'income')} ${money(h['income'])} ${tr('مقابل مصروفات', 'against spending of')} ${money(h['expense'])}.',
+      'below' => '${tr('متوقع أن تنهي', 'You should end')} $label ${tr('بادخار نحو', 'saving about')} ${money(h['saving'])} (${adviserPct(rate ?? 0)})${tr('، أقل من معدلك المعتاد', ', below your usual')} ${adviserPct(usual ?? 0)}.',
+      _ => '${tr('متوقع أن تنهي', 'You should end')} $label ${tr('بادخار نحو', 'saving about')} ${money(h['saving'])}${rate == null ? '' : ' (${adviserPct(rate)} ${tr('من الدخل', 'of income')})'}${usual == null ? '' : '${tr('، ومعدلك المعتاد', ', against your usual')} ${adviserPct(usual)}'}.',
+    };
+    final cashLine = h['status'] == 'short'
+        ? ''
+        : ' ${tr('السيولة الآن', 'Cash now is')} ${money(h['cash'])}. '
+            '${tr('بعد الالتزامات الباقية', 'After the commitments left')} (${money(h['committed'])}) '
+            '${tr('والإنفاق المعتاد لبقية الشهر', 'and the usual spending for the rest of the month')} (${money(h['variable'])})${tr('', ',')} '
+            '${tr('يُتوقع أن يبقى', 'about')} ${money(h['cashEnd'])}${tr('', ' should remain')}'
+            '${n(h['accrued']) > 0 ? '${tr('، أو', ', or')} ${money(h['freeEnd'])} ${tr('بعد سداد المستحقات', 'after paying accrued expenses')}' : ''}.';
+    final amort = n(h['amortMonth']) > 0
+        ? ' ${tr('ويشمل مصروف الشهر', 'This month\'s spending includes')} ${money(h['amortMonth'])} ${tr('استهلاكًا من مصروفات مقدمة دفعتها سابقًا، لا يمس السيولة.', 'consumed from prepaid expenses paid earlier, which does not touch cash.')}'
+        : '';
+    return '$verdict$cashLine$amort';
+  }
+
   Widget smartInsightsCard(
       {required Data range,
       required List<String> accounts,
@@ -1321,6 +1493,7 @@ extension _SmartInsightsCard on _HomeState {
       required int spendingDays,
       required double elapsed}) {
     final from = '${range['from']}', to = '${range['to']}';
+    final monthly = (reportOptions['period'] ?? 'm') == 'm';
     final scope = InsightScope(
         from: from,
         to: to,
@@ -1330,227 +1503,128 @@ extension _SmartInsightsCard on _HomeState {
         categories: cats,
         currencies: curs,
         archived: arch,
-        monthly: (reportOptions['period'] ?? 'm') == 'm');
-    String cat(Object? c) => '${catIcon('$c', 'out')} ${catName('$c')}';
-    String signed(double v) => '${v > 0 ? '+' : '−'}${money(v.abs())}';
-    String pct(double v) => '${v.abs().round()}%';
-    String dayName(String d) {
-      final date = DateTime.parse(d);
-      // Day in the app's digits (as in every other date), month by name.
-      final day = w.s['nfmt'] == 'hindi' && !en
-          ? '${date.day}'.split('').map((c) => '٠١٢٣٤٥٦٧٨٩'[int.parse(c)]).join()
-          : '${date.day}';
-      return '$day ${DateFormat('MMMM', en ? 'en' : 'ar').format(date)}';
+        monthly: monthly);
+    // This month: the adviser looks at the whole wallet and ahead. Any other
+    // period: a review of what happened (with the report's filters).
+    final current = monthly && from.substring(0, 7) == monthNow;
+    final model = current ? w.advisor() : w.advisorReview(scope);
+    final c = ReferencePalette.of(context);
+    if (model['invalid'] == true) {
+      return ReferenceCard(
+          key: const Key('smart-insights'),
+          child: DisplayText(tr('تعذّر التحليل: بعض العملات بلا سعر صرف.', 'Analysis unavailable: some currencies have no exchange rate.')));
     }
-    String names(List<String> list) => list.length <= 1
-        ? list.join()
-        : '${list.sublist(0, list.length - 1).join(tr('، ', ', '))} ${tr('و', 'and ')}${list.last}';
-
-    // [priority, icon, text, onTap, warn]
-    final items = <(double, String, String, VoidCallback?, bool)>[];
-    void add(double p, String icon, String text,
-            {VoidCallback? onTap, bool warn = false}) =>
-        items.add((p, icon, text, onTap, warn));
-
-    // 4. Cash until the end of this month.
-    if (scope.monthly &&
-        from.substring(0, 7) == monthNow &&
-        !scope.filtered &&
-        arch) {
-      final f = w.cashForecast();
-      if (f != null) {
-        if (f['shortDay'] != null) {
-          add(100, '⚠️',
-              '${tr('قد لا تكفي السيولة حتى نهاية الشهر: متوقع أن تنخفض تحت الصفر نحو', 'Cash may not last the month: it is expected to go below zero around')} ${dayName('${f['shortDay']}')}${tr('، وأقل رصيد متوقع', ', lowest expected balance')} ${money(f['lowest'])}.',
-              warn: true);
-        } else {
-          add(60, '💧',
-              '${tr('متوقع أن يبقى لك نحو', 'You should have about')} ${money(f['end'])} ${tr('سيولة بنهاية الشهر، بعد مصروفات ومستحقات متوقعة', 'in cash at month end, after expected spending and payments of')} ${money(f['expected'])}${n(f['incoming']) > 0 ? '${tr(' ومقبوضات متوقعة', ' and expected receipts of')} ${money(f['incoming'])}' : ''}.');
-        }
-      }
+    final h = Map<String, dynamic>.from(model['headline'] as Map);
+    final facts = rows(model['items']);
+    final attention = <(String, String, Data)>[], advice = <(String, String, Data)>[];
+    for (final f in facts) {
+      final t = adviserText(f);
+      if (t == null) continue;
+      (f['group'] == 'alert' || f['group'] == 'watch' ? attention : advice)
+          .add((t.$1, t.$2, f));
     }
-
-    // Spending above income in the period.
-    if (net != null && net < 0) {
-      add(90, '⚠️',
-          '${tr('المصروفات تجاوزت الإيرادات بمقدار', 'Expenses exceeded income by')} ${money(-net)}.',
-          warn: true);
-    } else if (ratio != null) {
-      add(25, '💰',
-          '${tr('وفّرت', 'You saved')} ${percent(ratio)} ${tr('من دخلك', 'of your income')} (${money(net)}).');
-    }
-
-    // 1. What changed against the previous period, and why.
-    final change = w.changeDrivers(scope);
-    if (change != null) {
-      final delta = n(change['delta']),
-          drivers = rows(change['drivers']);
-      add(
-          80,
-          delta > 0 ? '📈' : '📉',
-          '${delta > 0 ? tr('المصروفات أعلى بـ', 'Spending is up by') : tr('المصروفات أقل بـ', 'Spending is down by')} ${money(delta.abs())} ${tr('عن نفس الفترة السابقة', 'on the same period before')}'
-          '${drivers.isEmpty ? '.' : '${delta > 0 ? tr('؛ أكثر ما رفعها: ', '; mostly: ') : tr('؛ أكثر ما خفّضها: ', '; mostly: ')}${drivers.map((d) => '${cat(d['cat'])} (${signed(n(d['delta']))}${switch (d['timing'] == true ? 'timing' : d['nature']) {
-                'timing' => tr('، توقيت دفع', ', payment timing'),
-                ExpenseNature.seasonal => tr('، موسمي', ', seasonal'),
-                ExpenseNature.irregular => tr('، طارئ', ', unplanned'),
-                ExpenseNature.giving => tr('، عطاء', ', giving'),
-                _ => ''
-              }})').join(tr('، ', ', '))}.'}'
-          '${drivers.isNotEmpty && drivers.every((d) => d['timing'] == true) ? tr(' الفرق في توقيت دفع مصروفات ثابتة، وليس زيادة أو توفيرًا حقيقيًا.', ' The difference is when fixed costs were paid, not a real change.') : ''}',
-          onTap: drivers.isEmpty
-              ? null
-              : () => drillTransactions(
-                  type: 'out', category: '${drivers.first['cat']}'));
-      final incomeDelta = n(change['incomeDelta']);
-      if (incomeDelta != 0) {
-        add(55, '💵',
-            '${incomeDelta > 0 ? tr('الإيرادات أعلى بـ', 'Income is up by') : tr('الإيرادات أقل بـ', 'Income is down by')} ${money(incomeDelta.abs())} ${tr('عن نفس الفترة السابقة.', 'on the same period before.')}',
-            onTap: () => drillTransactions(type: 'in'));
-      }
-    }
-
-    // 2. Each category judged by its nature, its history and its budget.
-    if (scope.monthly && from.substring(0, 7) == monthNow && !scope.filtered) {
-      final advice = w.categoryAdvice();
-      for (final f in advice) {
-        final worded = adviceText(f, cat: cat, pct: pct, names: names);
-        if (worded == null) continue;
-        add(n(f['p']), worded.$1, worded.$2,
-            warn: worded.$3,
-            onTap: f['cat'] == null
-                ? null
-                : () => drillTransactions(type: 'out', category: '${f['cat']}'));
-      }
-      // 5. What returning the flexible spending to its habit would save.
-      final flexibleAbove = [
-        for (final f in advice)
-          if (f['kind'] == 'above' && f['nature'] != ExpenseNature.essential)
-            {'cat': f['cat'], 'excess': f['excess']}
-      ];
-      final chance = w.savingsChance({'above': flexibleAbove});
-      if (chance != null &&
-          (chance['goal'] != null || (chance['cats'] as List).length > 1)) {
-        final goal = chance['goal'] as Map?, share = n(chance['goalShare']);
-        add(
-            65,
-            '💡',
-            '${tr('لو عاد', 'Bringing')} ${names([for (final c in chance['cats']) catName('$c')])} ${tr('إلى معدلك المعتاد لوفّرت نحو', 'back to your usual level would save about')} ${money(chance['amount'])} ${tr('هذا الشهر', 'this month')}'
-            '${goal == null ? '.' : share >= 1 ? '${tr('، وهذا يكفي لإكمال هدف', ', enough to complete the goal')} «${goal['name']}».' : '${tr('، أي', ', that is')} ${pct(share * 100)} ${tr('من المتبقي لهدف', 'of what is left for the goal')} «${goal['name']}».'}');
-      }
+    final events = rows(model['timeline']);
+    final all = insightsAll;
+    final shownAttention = all ? attention : attention.take(3).toList(),
+        shownAdvice = all ? advice : advice.take(2).toList(),
+        shownEvents = all ? events : events.take(4).toList();
+    final hidden = attention.length - shownAttention.length +
+        advice.length - shownAdvice.length +
+        events.length - shownEvents.length;
+    final status = '${h['status']}';
+    final tone = switch (status) {
+      'short' || 'deficit' => c.expense,
+      'below' => c.gold,
+      'review' => c.primary,
+      _ => c.income,
+    };
+    VoidCallback? open(Data f) => f['cat'] == null
+        ? null
+        : () => drillTransactions(type: 'out', category: '${f['cat']}');
+    var index = 0;
+    Widget section(String title) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 2),
+        child: DisplayText(title,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.muted)));
+    Widget eventRow(Data e, int i) {
+      final amount = n(e['amount']);
+      final label = switch (e['kind']) {
+        'installment-out' || 'installment-in' => '${tr('قسط', 'Installment')} · ${e['label']}',
+        'debt-out' || 'debt-in' => '${e['label']}',
+        'prepaid-renewal' => '${tr('تجديد', 'Renewal')} · ${e['label']}',
+        'income-expected' || 'income-late' || 'rule-in' || 'future-in' =>
+          '${catIcon('${e['label']}', 'in')} ${catName('${e['label']}')}',
+        _ => '${catIcon('${e['label']}', 'out')} ${catName('${e['label']}')}',
+      };
+      final when = e['overdue'] == true ? tr('متأخر', 'Overdue') : adviserDate('${e['date']}');
+      return InkWell(
+          key: ValueKey('advisor-event-$i'),
+          onTap: e['cat'] == null || amount > 0 ? null : () => drillTransactions(type: 'out', category: '${e['cat']}'),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(children: [
+                SizedBox(
+                    width: 74,
+                    child: DisplayText(when,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: e['overdue'] == true ? c.expense : c.muted))),
+                Expanded(
+                    child: DisplayText(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13))),
+                ReferenceMoneyText('${amount > 0 ? '+' : '−'}${money(amount.abs())}',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: amount > 0 ? c.income : c.expense)),
+              ])));
     }
 
-    // 6. The same month last year.
-    final year = w.lastYear(scope);
-    if (year != null) {
-      final delta = n(year['delta']), before = n(year['previous']);
-      add(
-          50,
-          '📅',
-          '${tr('مقارنة بـ', 'Compared with')} ${monthLabel('${year['from']}'.substring(0, 7))} ${tr('حتى نفس اليوم: المصروفات', 'to the same day: spending is')} ${delta > 0 ? tr('أعلى', 'higher') : tr('أقل', 'lower')} ${tr('بـ', 'by')} ${pct(delta / before * 100)} (${signed(delta)})'
-          '${year['cat'] == null ? '.' : '${tr('، أكثرها في', ', mostly in')} ${cat(year['cat'])}.'}');
-    }
-
-    // 3. Fixed charges.
-    if (!scope.filtered) {
-      final fixed = w.fixedCosts();
-      // This month only: fixed costs usually paid by now, and what is left.
-      if (scope.monthly && from.substring(0, 7) == monthNow) {
-        final items = rows(fixed['items']);
-        final strong = items.where((i) => i['strong'] == true).toList();
-        final late = strong.where((i) => i['late'] == true).take(2);
-        for (final i in late) {
-          add(75, '⏰',
-              '${cat(i['cat'])} (${tr('نحو', 'about')} ${money(i['left'])}) ${tr('لم يُسجَّل هذا الشهر، وعادةً يُدفع حول يوم', 'is not recorded this month; it is usually paid around day')} ${i['day']}.',
-              onTap: () =>
-                  drillTransactions(type: 'out', category: '${i['cat']}'));
-        }
-        final due =
-            strong.where((i) => i['due'] == true && i['late'] != true).toList();
-        if (due.isNotEmpty) {
-          final total = due.fold<double>(0, (t, i) => t + n(i['left']));
-          add(58, '🧾',
-              '${tr('متبقٍ من المصروفات الثابتة هذا الشهر:', 'Fixed costs still due this month:')} ${names([for (final i in due.take(3)) catName('${i['cat']}')])}${due.length > 3 ? tr(' وغيرها', ' and more') : ''} ${tr('بنحو', 'about')} ${money(total)}${tr('، وهي محسوبة في توقع السيولة.', ', included in the cash forecast.')}');
-        }
-      }
-      for (final c in rows(fixed['candidates'])) {
-        add(45, '🔁',
-            '${tr('يبدو أن', 'It looks like')} ${cat(c['cat'])} ${tr('بنحو', 'of about')} ${money(c['amount'])} ${tr('يتكرر كل شهر ولم يُسجَّل كمعاملة متكررة؛ سجّله ليدخل في التوقع والتنبيهات.', 'repeats every month but is not a recurring entry; add it so forecasts and alerts include it.')}',
-            onTap: () => drillTransactions(type: 'out', category: '${c['cat']}'));
-      }
-      final income = n(fixed['usualIncome']), total = n(fixed['fixed']);
-      if (income > 0 && total > 0) {
-        add(40, '🧱',
-            '${tr('المصاريف الثابتة نحو', 'Fixed costs are about')} ${money(total)} ${tr('شهريًا، أي', 'a month, that is')} ${pct(total / income * 100)} ${tr('من دخلك المعتاد.', 'of your usual income.')}');
-      }
-    }
-
-    // The earlier insights, lower in the order.
-    if (rankCats.isNotEmpty) {
-      // Rent at the top says nothing new: the largest category you can steer.
-      bool committed(Object? c) => const {ExpenseNature.fixed, ExpenseNature.bill}
-          .contains(w.natureOf('$c'));
-      final top = rankCats.where((e) => !committed(e.key)).firstOrNull ??
-          rankCats.first;
-      final afterFixed = top.key != rankCats.first.key;
-      add(30, '🏷️',
-          '${afterFixed ? tr('أعلى تصنيف إنفاقًا بعد المصروفات الثابتة والفواتير:', 'Top spending category after fixed costs and bills:') : tr('أعلى تصنيف إنفاقًا:', 'Top spending category:')} ${catIcon(top.key, 'out')} ${catName(top.key)} — ${n(expense) > 0 ? (n(top.value) / n(expense) * 100).toStringAsFixed(2) : '0'}% ${tr('من المصروفات', 'of expenses')} (${money(top.value)}).',
-          onTap: () => drillTransactions(type: 'out', category: '${top.key}'));
-    }
-    if (SpendingForecast.month(w,
-                accounts: accounts,
-                categories: cats,
-                currencies: curs,
-                archived: arch)?['total']
-            case final num projected when projected.isFinite) {
-      add(28, '🔭',
-          '${tr('المصروفات المتوقعة بنهاية الشهر:', 'Projected month-end expenses:')} ${money(projected)}${tr('، حسب النمط المسجل والمصروفات المجدولة.', ', based on recorded patterns and scheduled expenses.')}');
-    }
-    if (days.isNotEmpty) {
-      final date = days.first.key, dayTotal = n(days.first.value['o']);
-      final byCat = <String, double>{};
-      for (final t in w.txView) {
-        if (t['date'] != date || t['type'] != 'out') continue;
-        try {
-          byCat['${t['cat']}'] = (byCat['${t['cat']}'] ?? 0) + w.txBase(t);
-        } catch (_) {}
-      }
-      final paid = byCat.entries
-          .where((e) =>
-              const {ExpenseNature.fixed, ExpenseNature.bill}.contains(w.natureOf(e.key)) &&
-              e.value >= dayTotal * .5)
-          .map((e) => e.key)
-          .firstOrNull;
-      add(20, '📅',
-          '${tr('أكثر يوم إنفاقًا:', 'Highest spending day:')} ${dayName(date)} (${money(dayTotal)})${paid == null ? '.' : '${tr('، وهو يوم دفع', ', the day you paid')} ${catName(paid)}.'}',
-          onTap: () => drillTransactions(
-              type: 'out', from: days.first.key, to: days.first.key));
-    }
-    add(10, '🗓️',
-        '${tr('أنفقت في', 'Spending on')} $spendingDays ${tr('من', 'of')} ${elapsed.toInt()} ${tr('يوم', 'days')}.');
-
-    items.sort((a, b) => b.$1.compareTo(a.$1));
-    const shown = 5;
-    final visible = insightsAll ? items : items.take(shown).toList();
     return ReferenceCard(
         key: const Key('smart-insights'),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           reportHeading(tr('ملاحظات ذكية', 'Smart insights')),
-          for (var i = 0; i < visible.length; i++)
-            referenceInsight(visible[i].$2, visible[i].$3,
-                onTap: visible[i].$4,
-                warn: visible[i].$5,
-                key: ValueKey('insight-$i')),
-          if (items.length > shown)
+          Container(
+              key: const Key('advisor-headline'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: tone.withOpacity(.09),
+                  border: Border.all(color: tone.withOpacity(.35)),
+                  borderRadius: BorderRadius.circular(12)),
+              child: ReferenceMoneyText(adviserHeadline(h, current: current),
+                  style: const TextStyle(fontSize: 13.5, height: 1.6, fontWeight: FontWeight.w600))),
+          if (shownAttention.isNotEmpty) ...[
+            section(tr('يحتاج انتباهك', 'Needs your attention')),
+            for (final a in shownAttention)
+              referenceInsight(a.$1, a.$2,
+                  warn: a.$3['group'] == 'alert',
+                  onTap: open(a.$3),
+                  key: ValueKey('insight-${index++}')),
+          ],
+          if (shownEvents.isNotEmpty) ...[
+            section(tr('القادم خلال 30 يومًا', 'Coming up in 30 days')),
+            for (var i = 0; i < shownEvents.length; i++) eventRow(shownEvents[i], i),
+          ],
+          if (shownAdvice.isNotEmpty) ...[
+            section(tr('توصيات وفرص', 'Advice and opportunities')),
+            for (final a in shownAdvice)
+              referenceInsight(a.$1, a.$2, onTap: open(a.$3), key: ValueKey('insight-${index++}')),
+          ],
+          if (hidden > 0 || all)
             Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 10),
                 child: ReferenceButton(
                     key: const Key('insights-more'),
                     onPressed: () => refreshView(() => insightsAll = !insightsAll),
                     child: DisplayText(
-                        insightsAll
-                            ? tr('عرض أهم الملاحظات فقط', 'Show the key insights only')
-                            : '${tr('عرض كل الملاحظات', 'Show all insights')} (${items.length})',
+                        all
+                            ? tr('عرض الأهم فقط', 'Show the key points only')
+                            : '${tr('عرض التحليل الكامل', 'Show the full analysis')} (+${adviserNumber(hidden)})',
                         style: const TextStyle(fontSize: 13))))
         ]));
   }
+
 }

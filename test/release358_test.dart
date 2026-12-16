@@ -4,7 +4,6 @@ import 'package:mywallet_flutter/main.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/expense_nature.dart';
 import 'package:mywallet_flutter/smart_insights.dart';
-import 'package:mywallet_flutter/reference_ui.dart';
 import 'reference_ui_test.dart' show ReferenceMemoryStorage;
 
 /// A year of ordinary life (USD cents), today 15 December 2026: each kind of
@@ -154,34 +153,35 @@ void main() {
   testWidgets('the insights read like an adviser who knows each expense', (t) async {
     await t.pumpWidget(WalletApp(storageOverride: ReferenceMemoryStorage(year()), testMode: true));
     await t.pumpAndSettle();
-    final home = t.state(find.byType(WalletHome)) as dynamic;
-    home.refreshView(() {
-      home.tab = 4;
-      home.insightsAll = true;
-    });
-    await t.pumpAndSettle();
-    final card = find.byKey(const Key('smart-insights'));
-    await t.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
-    await t.pumpAndSettle();
-    final all = t
-        .widgetList<ReferenceMoneyText>(find.descendant(of: card, matching: find.byType(ReferenceMoneyText)))
-        .map((e) => e.value.replaceAll(RegExp('[\u2066-\u2069]'), ''))
-        .join('\n');
-    // ignore: avoid_print
-    print(all);
+    final all = await insightsText(t);
     expect(all, contains('أسبوعيًا لبقية الشهر')); // groceries: planned
     expect(all, contains('متوسط المرة ارتفع')); // …and why
-    expect(all, contains('زكاة وصدقات (+1,000 \$، عطاء)'));
-    expect(all, isNot(contains('كهرباء بنحو'))); // a bill is not a recurring entry
     expect(all, contains('السبب عدد المرات')); // restaurants: how often
     expect(all, contains('نمط موسمي متوقع')); // electricity in winter
     expect(all, contains('بعد أن كان')); // the rent went up
     expect(all, contains('حدّث بنده في الموازنة'));
-    expect(all, contains('استعد لشهر')); // January's school fees
+    expect(all, contains('قبل عام دفعت')); // January's school fees, yearly
     expect(all, contains('مصروف طارئ بطبيعته')); // health, not blamed
     expect(all, contains('رسومًا بنكية'));
-    expect(all, contains('بعد المصروفات الثابتة والفواتير')); // top category is not rent
-    expect(all, contains('يوم دفع')); // the highest day was rent day
     expect(all, isNot(contains('زكاة وصدقات أعلى'))); // giving is never a problem
+    expect(all, isNot(contains('كهرباء (')));  // a varying bill is not a recurring entry
   });
+
+}
+
+/// Every text of the smart insights card, in its full analysis.
+Future<String> insightsText(WidgetTester t) async {
+  final home = t.state(find.byType(WalletHome)) as dynamic;
+  home.refreshView(() {
+    home.tab = 4;
+    home.insightsAll = true;
+  });
+  await t.pumpAndSettle();
+  final card = find.byKey(const Key('smart-insights'));
+  await t.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
+  await t.pumpAndSettle();
+  return [
+    for (final e in find.descendant(of: card, matching: find.byWidgetPredicate((w) => w is RichText)).evaluate())
+      (e.widget as RichText).text.toPlainText().replaceAll(RegExp('[\\u2066-\\u2069]'), '')
+  ].join('\n');
 }

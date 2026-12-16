@@ -125,31 +125,27 @@ void main() {
     expect(n(tight['lowest']), lessThan(0));
   });
 
-  testWidgets('the reports page shows the insights, most important first', (t) async {
+  testWidgets('the reports page shows the adviser: verdict first, then what needs attention', (t) async {
     await t.pumpWidget(WalletApp(storageOverride: ReferenceMemoryStorage(history(bigRent: true)), testMode: true));
     await t.pumpAndSettle();
-    final home = t.state(find.byType(WalletHome)) as dynamic;
-    home.refreshView(() => home.tab = 4);
-    await t.pumpAndSettle();
-    final card = find.byKey(const Key('smart-insights'));
-    await t.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
-    await t.pumpAndSettle();
-    String text(int i) => t
+    final all = await insightsText(t);
+    // The verdict: cash runs out on rent day.
+    final headline = t
         .widget<ReferenceMoneyText>(find.descendant(
-            of: find.byKey(ValueKey('insight-$i')), matching: find.byType(ReferenceMoneyText)))
+            of: find.byKey(const Key('advisor-headline')), matching: find.byType(ReferenceMoneyText)))
         .value;
-    expect(text(0), contains('قد لا تكفي السيولة')); // the shortfall comes first
-    expect(text(0), contains('20 ديسمبر')); // the app's digits
-    final all = [for (var i = 0; i < 5; i++) text(i)].join('\n');
-    expect(all, contains('المصروفات أعلى بـ'));
+    expect(headline, contains('السيولة لن تكفي'));
+    expect(headline, contains('20 ديسمبر'));
     expect(all, contains('أعلى من عادتك'));
-    // More than five: the rest behind a button.
-    await t.ensureVisible(find.byKey(const Key('insights-more')));
-    await t.tap(find.byKey(const Key('insights-more')));
+    expect(all, contains('القادم خلال 30 يومًا'));
+    expect(all, contains('يكتمل هدف «سيارة»'));
+    // The full analysis folds back to the key points.
+    final home = t.state(find.byType(WalletHome)) as dynamic;
+    final more = find.byKey(const Key('insights-more'));
+    await t.scrollUntilVisible(more, 200, scrollable: find.byType(Scrollable).first);
+    t.widget<ReferenceButton>(more).onPressed!();
     await t.pumpAndSettle();
-    expect(home.insightsAll, isTrue);
-    expect(find.textContaining('يتكرر كل شهر', findRichText: true), findsWidgets);
-    expect(find.textContaining('من المتبقي لهدف', findRichText: true), findsOneWidget);
+    expect(home.insightsAll, isFalse);
   });
 
   test('recognises fixed monthly costs and where they stand this month', () {
@@ -186,23 +182,29 @@ void main() {
     expect(n(f['end']), closeTo(n(f['start']) + n(f['incoming']) - n(f['expected']), 1));
   });
 
-  testWidgets('the late fixed cost shows as an insight', (t) async {
+  testWidgets('the late fixed cost shows as an insight and in what is coming', (t) async {
     await t.pumpWidget(WalletApp(storageOverride: ReferenceMemoryStorage(history(fixed: true)), testMode: true));
     await t.pumpAndSettle();
-    final home = t.state(find.byType(WalletHome)) as dynamic;
-    home.refreshView(() {
-      home.tab = 4;
-      home.insightsAll = true;
-    });
-    await t.pumpAndSettle();
-    final card = find.byKey(const Key('smart-insights'));
-    await t.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
-    await t.pumpAndSettle();
-    final all = t
-        .widgetList<ReferenceMoneyText>(find.descendant(of: card, matching: find.byType(ReferenceMoneyText)))
-        .map((e) => e.value)
-        .join('\n');
+    final all = await insightsText(t);
     expect(all, contains('لم يُسجَّل هذا الشهر، وعادةً يُدفع حول يوم 2'));
-    expect(all, contains('متبقٍ من المصروفات الثابتة'));
+    expect(all, contains('متأخر')); // first in the coming list
   });
+
+}
+
+/// Every text of the smart insights card, in its full analysis.
+Future<String> insightsText(WidgetTester t) async {
+  final home = t.state(find.byType(WalletHome)) as dynamic;
+  home.refreshView(() {
+    home.tab = 4;
+    home.insightsAll = true;
+  });
+  await t.pumpAndSettle();
+  final card = find.byKey(const Key('smart-insights'));
+  await t.scrollUntilVisible(card, 300, scrollable: find.byType(Scrollable).first);
+  await t.pumpAndSettle();
+  return [
+    for (final e in find.descendant(of: card, matching: find.byWidgetPredicate((w) => w is RichText)).evaluate())
+      (e.widget as RichText).text.toPlainText().replaceAll(RegExp('[\\u2066-\\u2069]'), '')
+  ].join('\n');
 }
