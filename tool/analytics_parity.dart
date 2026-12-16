@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/gold_engine.dart';
 import 'package:mywallet_flutter/spending_forecast.dart';
+import 'fixture_zone.dart';
 
 void compare(dynamic actual, dynamic expected, [String path = 'root']) {
   if (expected == null) {
@@ -38,7 +39,8 @@ void compare(dynamic actual, dynamic expected, [String path = 'root']) {
   }
 }
 
-void main() {
+void main(List<String> args) {
+  if (runInFixtureZone(args)) return;
   var passed = 0;
   for (final f in jsonDecode(
       File('test/gold_parity_fixtures.json').readAsStringSync())) {

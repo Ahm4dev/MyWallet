@@ -8,7 +8,7 @@
 git init -b main
 git add .
 git update-index --chmod=+x android/gradlew
-git commit -m "MyWallet 3.0.28"
+git commit -m "MyWallet 3.0.50"
 git remote add origin https://github.com/USERNAME/REPO.git
 git push -u origin main
 ```

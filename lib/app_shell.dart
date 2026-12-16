@@ -19,6 +19,24 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   Wallet wallet = Wallet();
   Storage? storage;
   Data security = {};
+
+  /// Key of password-protected backups, or null when backups are plain.
+  /// Read in the background at startup; anything that writes a backup awaits
+  /// [loadedBackupKey] so a backup is never written plain by mistake.
+  Data? backupKey;
+  Future<Data?>? _backupKeyLoad;
+  Future<Data?> loadedBackupKey() {
+    final pending = _backupKeyLoad ??= storage!.backupKey().then((value) {
+      backupKey = value;
+      if (mounted) setState(() {});
+      return value;
+    });
+    // A failed read is not remembered: the next backup reads the key again.
+    pending.then((_) {}, onError: (Object _) {
+      if (identical(_backupKeyLoad, pending)) _backupKeyLoad = null;
+    });
+    return pending;
+  }
   bool loading = true, locked = false, saving = false;
   String? fatal;
   Timer? timer;
@@ -67,6 +85,9 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         await storage!.save(wallet);
       }
       security = await storage!.security();
+      unawaited(loadedBackupKey().then((_) {}, onError: (Object e) {
+        logQuiet('backupKey', e);
+      }));
       await applyScreenPrivacy();
       locked = security['hash'] != null;
       try {
@@ -167,8 +188,15 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
           withData: true);
       if (f == null) return;
       final selected = f.files.single;
-      final bytes = selected.bytes ?? await File(selected.path!).readAsBytes();
+      var bytes = selected.bytes ?? await File(selected.path!).readAsBytes();
       final ext = '${selected.extension}'.toLowerCase();
+      if (ext == 'json' && isEncryptedBackup(bytes)) {
+        if (!mounted) return;
+        final plain = await unlockEncryptedBackup(context, bytes,
+            english: wallet.s['lang'] == 'en');
+        if (plain == null) return;
+        bytes = plain;
+      }
       await adoptRecovered(await compute(decodeImportJob, [bytes, ext]));
     } catch (e) {
       notices.show(cleanError(e, english: wallet.s['lang'] == 'en'), isError: true);
@@ -265,6 +293,12 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     } catch (e) {
       logQuiet('secureScreen', e);
     }
+  }
+
+  Future<void> setBackupKey(Data? value) async {
+    await storage!.saveBackupKey(value);
+    _backupKeyLoad = Future.value(value);
+    setState(() => backupKey = value);
   }
 
   Future<void> setSecurity(Data value) async {

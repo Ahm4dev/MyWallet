@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mywallet_flutter/main.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/review_queries.dart';
 import 'package:mywallet_flutter/domain_updates.dart';
