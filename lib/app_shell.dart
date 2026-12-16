@@ -287,11 +287,17 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
 
   /// Keeps the Android window behind Flutter in the app's background colour
   /// (sent only when it changes).
-  void syncWindowColor(Color color) {
+  void syncWindowColor(ReferencePalette c) {
+    final color = c.background;
     if (widget.testMode || _windowColor == color.value) return;
     _windowColor = color.value;
-    const MethodChannel('mywallet/platform')
-        .invokeMethod('windowColor', color.value)
+    // Saved natively too, so a recreated screen starts in these colours.
+    const MethodChannel('mywallet/platform').invokeMethod('windowColor', {
+      'background': color.value,
+      'status': c.background.value,
+      'nav': c.surface.value,
+      'dark': c.dark
+    })
         .catchError((Object e) {
       logQuiet('windowColor', e);
       return null;
@@ -465,7 +471,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
           final media = MediaQuery.of(context),
               rootSize = referenceTextFactor(media.size.width) * 16;
           final background = Theme.of(context).scaffoldBackgroundColor;
-          syncWindowColor(background);
+          syncWindowColor(ReferencePalette.of(context));
           return MediaQuery(
               data: media.copyWith(
                   textScaler: ReferencePlatformTextScaler(

@@ -5,6 +5,9 @@ import io.flutter.plugin.common.MethodChannel
 import android.view.WindowManager
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.Build
+import android.view.View
+import io.flutter.embedding.android.RenderMode
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -33,11 +36,33 @@ class MainActivity: FlutterFragmentActivity() {
         window.decorView.setBackgroundColor(color)
     }
 
+    /** Status and navigation bars in the app's colours (not the phone's). */
+    @Suppress("DEPRECATION")
+    private fun applyBars(status: Int, nav: Int, dark: Boolean) {
+        window.statusBarColor = status
+        window.navigationBarColor = nav
+        var flags = window.decorView.systemUiVisibility
+        flags = if (dark) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                else flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            flags = if (dark) flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    else flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+        window.decorView.systemUiVisibility = flags
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
         if (prefs.contains("windowColor")) applyWindowColor(prefs.getInt("windowColor", 0))
+        if (prefs.contains("statusColor")) applyBars(
+            prefs.getInt("statusColor", 0), prefs.getInt("navColor", 0), prefs.getBoolean("dark", false))
     }
+
+    // Draw through a texture instead of a SurfaceView: a SurfaceView is torn
+    // down while the app is in the background and shows an empty frame on
+    // return; the texture keeps the last frame until the next one is ready.
+    override fun getRenderMode(): RenderMode = RenderMode.texture
 
     private var folderResult: MethodChannel.Result? = null
     /** Lets the user choose a folder for automatic backups and keeps write access to it. */
@@ -135,10 +160,15 @@ class MainActivity: FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mywallet/platform").setMethodCallHandler { call, result ->
             when(call.method) {
                 "windowColor" -> {
-                    val color = (call.arguments as Number).toLong().toInt()
+                    val args = call.arguments as Map<*, *>
+                    val color = (args["background"] as Number).toLong().toInt()
+                    val status = (args["status"] as Number).toLong().toInt()
+                    val nav = (args["nav"] as Number).toLong().toInt()
+                    val dark = args["dark"] == true
                     applyWindowColor(color)
-                    getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
-                        .edit().putInt("windowColor", color).apply()
+                    getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE).edit()
+                        .putInt("windowColor", color).putInt("statusColor", status)
+                        .putInt("navColor", nav).putBoolean("dark", dark).apply()
                     result.success(null)
                 }
                 "secure" -> {

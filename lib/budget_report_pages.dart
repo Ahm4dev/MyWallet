@@ -729,34 +729,19 @@ extension _BudgetReportPageSections on _HomeState {
           ]
         ]));
       }
-      result.add(ReferenceCard(
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        reportHeading(tr('ملاحظات ذكية', 'Smart insights')),
-        if (rankCats.isNotEmpty)
-          referenceInsight('🏷️',
-              '${tr('أعلى تصنيف إنفاقًا:', 'Top spending category:')} ${catIcon(rankCats.first.key, 'out')} ${catName(rankCats.first.key)} — ${n(expense) > 0 ? (n(rankCats.first.value) / n(expense) * 100).toStringAsFixed(2) : '0'}% ${tr('من المصروفات', 'of expenses')} (${money(rankCats.first.value)}).'),
-        if (days.isNotEmpty)
-          referenceInsight('📅',
-              '${tr('أكثر يوم إنفاقًا:', 'Highest spending day:')} ${DateFormat('d MMMM', en ? 'en' : 'ar').format(DateTime.parse(days.first.key))} (${money(days.first.value['o'])}).'),
-        if (net != null && net < 0)
-          referenceInsight('⚠️',
-              '${tr('المصروفات تجاوزت الإيرادات بمقدار', 'Expenses exceeded income by')} ${money(-net)}.')
-        else if (ratio != null)
-          referenceInsight('💰',
-              '${tr('وفّرت', 'You saved')} ${percent(ratio)} ${tr('من دخلك', 'of your income')} (${money(net)}).'),
-        // Only when there is a projection; otherwise it read "…: — $".
-        if (SpendingForecast.month(w,
-                    accounts: accounts,
-                    categories: cats,
-                    currencies: curs,
-                    archived: arch)?['total']
-                case final num projected when projected.isFinite)
-          referenceInsight('🔭',
-              '${tr('المصروفات المتوقعة بنهاية الشهر:', 'Projected month-end expenses:')} ${money(projected)}${tr('، حسب النمط المسجل والمصروفات المجدولة.', ', based on recorded patterns and scheduled expenses.')}'),
-        referenceInsight('🗓️',
-            '${tr('أنفقت في', 'Spending on')} $spendingDays ${tr('من', 'of')} ${elapsed.toInt()} ${tr('يوم', 'days')}.'),
-      ])));
+      result.add(smartInsightsCard(
+          range: range,
+          accounts: accounts,
+          cats: cats,
+          curs: curs,
+          arch: arch,
+          expense: expense,
+          net: net,
+          ratio: ratio,
+          rankCats: rankCats,
+          days: days,
+          spendingDays: spendingDays,
+          elapsed: elapsed));
       if (range['pf'] != null && range['pt'] != null) {
         final old = w.query(range['pf'], range['pt'],
                 accounts: accounts,
@@ -1162,5 +1147,212 @@ extension _BudgetReportPageSections on _HomeState {
       result.addAll([reportTabs, const SizedBox(height: 10)]);
     }
     return result;
+  }
+}
+
+
+/// Smart insights of the reports page: the facts come from
+/// smart_insights.dart, the wording and the order of importance from here.
+extension _SmartInsightsCard on _HomeState {
+  Widget smartInsightsCard(
+      {required Data range,
+      required List<String> accounts,
+      required List<String> cats,
+      required List<String> curs,
+      required bool arch,
+      required double? expense,
+      required double? net,
+      required double? ratio,
+      required List<MapEntry<dynamic, dynamic>> rankCats,
+      required List<MapEntry<String, dynamic>> days,
+      required int spendingDays,
+      required double elapsed}) {
+    final from = '${range['from']}', to = '${range['to']}';
+    final scope = InsightScope(
+        from: from,
+        to: to,
+        previousFrom: range['pf'] as String?,
+        previousTo: range['pt'] as String?,
+        accounts: accounts,
+        categories: cats,
+        currencies: curs,
+        archived: arch,
+        monthly: (reportOptions['period'] ?? 'm') == 'm');
+    String cat(Object? c) => '${catIcon('$c', 'out')} ${catName('$c')}';
+    String signed(double v) => '${v > 0 ? '+' : '−'}${money(v.abs())}';
+    String pct(double v) => '${v.abs().round()}%';
+    String dayName(String d) {
+      final date = DateTime.parse(d);
+      // Day in the app's digits (as in every other date), month by name.
+      final day = w.s['nfmt'] == 'hindi' && !en
+          ? '${date.day}'.split('').map((c) => '٠١٢٣٤٥٦٧٨٩'[int.parse(c)]).join()
+          : '${date.day}';
+      return '$day ${DateFormat('MMMM', en ? 'en' : 'ar').format(date)}';
+    }
+    String names(List<String> list) => list.length <= 1
+        ? list.join()
+        : '${list.sublist(0, list.length - 1).join('، ')} ${tr('و', 'and ')}${list.last}';
+
+    // [priority, icon, text, onTap, warn]
+    final items = <(double, String, String, VoidCallback?, bool)>[];
+    void add(double p, String icon, String text,
+            {VoidCallback? onTap, bool warn = false}) =>
+        items.add((p, icon, text, onTap, warn));
+
+    // 4. Cash until the end of this month.
+    if (scope.monthly &&
+        from.substring(0, 7) == monthNow &&
+        !scope.filtered &&
+        arch) {
+      final f = w.cashForecast();
+      if (f != null) {
+        if (f['shortDay'] != null) {
+          add(100, '⚠️',
+              '${tr('قد لا تكفي السيولة حتى نهاية الشهر: متوقع أن تنخفض تحت الصفر نحو', 'Cash may not last the month: it is expected to go below zero around')} ${dayName('${f['shortDay']}')}${tr('، وأقل رصيد متوقع', ', lowest expected balance')} ${money(f['lowest'])}.',
+              warn: true);
+        } else {
+          add(60, '💧',
+              '${tr('متوقع أن يبقى لك نحو', 'You should have about')} ${money(f['end'])} ${tr('سيولة بنهاية الشهر، بعد مصروفات ومستحقات متوقعة', 'in cash at month end, after expected spending and payments of')} ${money(f['expected'])}${n(f['incoming']) > 0 ? '${tr(' ومقبوضات متوقعة', ' and expected receipts of')} ${money(f['incoming'])}' : ''}.');
+        }
+      }
+    }
+
+    // Spending above income in the period.
+    if (net != null && net < 0) {
+      add(90, '⚠️',
+          '${tr('المصروفات تجاوزت الإيرادات بمقدار', 'Expenses exceeded income by')} ${money(-net)}.',
+          warn: true);
+    } else if (ratio != null) {
+      add(25, '💰',
+          '${tr('وفّرت', 'You saved')} ${percent(ratio)} ${tr('من دخلك', 'of your income')} (${money(net)}).');
+    }
+
+    // 1. What changed against the previous period, and why.
+    final change = w.changeDrivers(scope);
+    if (change != null) {
+      final delta = n(change['delta']),
+          drivers = rows(change['drivers']);
+      add(
+          80,
+          delta > 0 ? '📈' : '📉',
+          '${delta > 0 ? tr('المصروفات أعلى بـ', 'Spending is up by') : tr('المصروفات أقل بـ', 'Spending is down by')} ${money(delta.abs())} ${tr('عن نفس الفترة السابقة', 'on the same period before')}'
+          '${drivers.isEmpty ? '.' : '${delta > 0 ? tr('؛ أكثر ما رفعها: ', '; mostly: ') : tr('؛ أكثر ما خفّضها: ', '; mostly: ')}${drivers.map((d) => '${cat(d['cat'])} (${signed(n(d['delta']))})').join('، ')}.'}',
+          onTap: drivers.isEmpty
+              ? null
+              : () => drillTransactions(
+                  type: 'out', category: '${drivers.first['cat']}'));
+      final incomeDelta = n(change['incomeDelta']);
+      if (incomeDelta != 0) {
+        add(55, '💵',
+            '${incomeDelta > 0 ? tr('الإيرادات أعلى بـ', 'Income is up by') : tr('الإيرادات أقل بـ', 'Income is down by')} ${money(incomeDelta.abs())} ${tr('عن نفس الفترة السابقة.', 'on the same period before.')}',
+            onTap: () => drillTransactions(type: 'in'));
+      }
+    }
+
+    // 2. Against your usual spending up to the same day of the month.
+    final habit = w.habitAnomalies(scope);
+    final above = rows(habit['above']);
+    for (var i = 0; i < above.length; i++) {
+      final a = above[i], usual = n(a['usual']), spent = n(a['spent']);
+      add(
+          70.0 - i,
+          '🔎',
+          usual > 0
+              ? '${cat(a['cat'])} ${tr('أعلى من عادتك بـ', 'is above your usual by')} ${pct((spent / usual - 1) * 100)}: ${money(spent)} ${tr('مقابل', 'against')} ${money(usual)} ${tr('في المعتاد حتى نفس اليوم.', 'usually by this day.')}'
+              : '${cat(a['cat'])} ${tr('غير معتاد هذا الشهر:', 'is unusual this month:')} ${money(spent)} ${tr('ولم يكن يُصرف عليه عادةً حتى هذا اليوم.', 'with little or nothing by this day before.')}',
+          onTap: () => drillTransactions(type: 'out', category: '${a['cat']}'));
+    }
+    for (final b in rows(habit['below'])) {
+      add(35, '👏',
+          '${tr('أنفقت على', 'You spent')} ${cat(b['cat'])} ${tr('أقل من عادتك بـ', 'less than usual by')} ${money(b['saved'])} ${tr('حتى الآن.', 'so far.')}',
+          onTap: () => drillTransactions(type: 'out', category: '${b['cat']}'));
+    }
+
+    // 5. What returning to the habit would save.
+    final chance = w.savingsChance(habit);
+    if (chance != null) {
+      final goal = chance['goal'] as Map?, share = n(chance['goalShare']);
+      add(
+          65,
+          '💡',
+          '${tr('لو بقي', 'Keeping')} ${names([for (final c in chance['cats']) catName('$c')])} ${tr('عند معدلك لوفّرت نحو', 'at your usual level would save about')} ${money(chance['amount'])} ${tr('هذا الشهر', 'this month')}'
+          '${goal == null ? '.' : share >= 1 ? '${tr('، وهذا يكفي لإكمال هدف', ', enough to complete the goal')} «${goal['name']}».' : '${tr('، أي', ', that is')} ${pct(share * 100)} ${tr('من المتبقي لهدف', 'of what is left for the goal')} «${goal['name']}».'}');
+    }
+
+    // 6. The same month last year.
+    final year = w.lastYear(scope);
+    if (year != null) {
+      final delta = n(year['delta']), before = n(year['previous']);
+      add(
+          50,
+          '📅',
+          '${tr('مقارنة بـ', 'Compared with')} ${monthLabel('${year['from']}'.substring(0, 7))} ${tr('حتى نفس اليوم: المصروفات', 'to the same day: spending is')} ${delta > 0 ? tr('أعلى', 'higher') : tr('أقل', 'lower')} ${tr('بـ', 'by')} ${pct(delta / before * 100)} (${signed(delta)})'
+          '${year['cat'] == null ? '.' : '${tr('، أكثرها في', ', mostly in')} ${cat(year['cat'])}.'}');
+    }
+
+    // 3. Fixed charges.
+    if (!scope.filtered) {
+      final fixed = w.fixedCosts();
+      for (final c in rows(fixed['candidates'])) {
+        add(45, '🔁',
+            '${tr('يبدو أن', 'It looks like')} ${cat(c['cat'])} ${tr('بنحو', 'of about')} ${money(c['amount'])} ${tr('يتكرر كل شهر ولم يُسجَّل كمعاملة متكررة؛ سجّله ليدخل في التوقع والتنبيهات.', 'repeats every month but is not a recurring entry; add it so forecasts and alerts include it.')}',
+            onTap: () => drillTransactions(type: 'out', category: '${c['cat']}'));
+      }
+      final income = n(fixed['usualIncome']), total = n(fixed['fixed']);
+      if (income > 0 && total > 0) {
+        add(40, '🧱',
+            '${tr('المصاريف الثابتة نحو', 'Fixed costs are about')} ${money(total)} ${tr('شهريًا، أي', 'a month, that is')} ${pct(total / income * 100)} ${tr('من دخلك المعتاد.', 'of your usual income.')}');
+      }
+    }
+
+    // The earlier insights, lower in the order.
+    if (rankCats.isNotEmpty) {
+      add(30, '🏷️',
+          '${tr('أعلى تصنيف إنفاقًا:', 'Top spending category:')} ${catIcon(rankCats.first.key, 'out')} ${catName(rankCats.first.key)} — ${n(expense) > 0 ? (n(rankCats.first.value) / n(expense) * 100).toStringAsFixed(2) : '0'}% ${tr('من المصروفات', 'of expenses')} (${money(rankCats.first.value)}).',
+          onTap: () => drillTransactions(
+              type: 'out', category: '${rankCats.first.key}'));
+    }
+    if (SpendingForecast.month(w,
+                accounts: accounts,
+                categories: cats,
+                currencies: curs,
+                archived: arch)?['total']
+            case final num projected when projected.isFinite) {
+      add(28, '🔭',
+          '${tr('المصروفات المتوقعة بنهاية الشهر:', 'Projected month-end expenses:')} ${money(projected)}${tr('، حسب النمط المسجل والمصروفات المجدولة.', ', based on recorded patterns and scheduled expenses.')}');
+    }
+    if (days.isNotEmpty) {
+      add(20, '📅',
+          '${tr('أكثر يوم إنفاقًا:', 'Highest spending day:')} ${dayName(days.first.key)} (${money(days.first.value['o'])}).',
+          onTap: () => drillTransactions(
+              type: 'out', from: days.first.key, to: days.first.key));
+    }
+    add(10, '🗓️',
+        '${tr('أنفقت في', 'Spending on')} $spendingDays ${tr('من', 'of')} ${elapsed.toInt()} ${tr('يوم', 'days')}.');
+
+    items.sort((a, b) => b.$1.compareTo(a.$1));
+    const shown = 5;
+    final visible = insightsAll ? items : items.take(shown).toList();
+    return ReferenceCard(
+        key: const Key('smart-insights'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          reportHeading(tr('ملاحظات ذكية', 'Smart insights')),
+          for (var i = 0; i < visible.length; i++)
+            referenceInsight(visible[i].$2, visible[i].$3,
+                onTap: visible[i].$4,
+                warn: visible[i].$5,
+                key: ValueKey('insight-$i')),
+          if (items.length > shown)
+            Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ReferenceButton(
+                    key: const Key('insights-more'),
+                    onPressed: () => refreshView(() => insightsAll = !insightsAll),
+                    child: DisplayText(
+                        insightsAll
+                            ? tr('عرض أهم الملاحظات فقط', 'Show the key insights only')
+                            : '${tr('عرض كل الملاحظات', 'Show all insights')} (${items.length})',
+                        style: const TextStyle(fontSize: 13))))
+        ]));
   }
 }

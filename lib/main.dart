@@ -50,6 +50,7 @@ import 'wallet_transition.dart';
 import 'debt_plan.dart';
 import 'backup_crypto.dart';
 import 'backup_password_ui.dart';
+import 'smart_insights.dart';
 
 part 'app_shell.dart';
 part 'secondary_pages.dart';
@@ -103,6 +104,8 @@ class _HomeState extends State<WalletHome> {
   }
   bool monthCumulative = true, reportCumulative = true;
   bool reportFiltersOpen = false, txFiltersOpen = false;
+  // Reports: every smart insight shown, not only the most important ones.
+  bool insightsAll = false;
   // The filter card opens in place under the header, pushing the page
   // down. The page itself does not move; only when it was scrolled down does
   // it glide back to the top so the header, the button and the card show.
@@ -3856,19 +3859,43 @@ class _HomeState extends State<WalletHome> {
           'excludePrepaid': w.s['bc']?['ex'] == 1 || w.s['bc']?['ex'] == true
         };
       });
-  Widget referenceInsight(String icon, String text) => Container(
-      margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 11),
-      decoration: BoxDecoration(
-          color: ReferencePalette.of(context).panel,
-          borderRadius: BorderRadius.circular(12)),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        DisplayText(icon, style: const TextStyle(fontSize: 17, height: 1.3)),
-        const SizedBox(width: 10),
-        Expanded(
-            child: ReferenceMoneyText(text,
-                style: const TextStyle(fontSize: 13, height: 1.55)))
-      ]));
+  Widget referenceInsight(String icon, String text,
+      {VoidCallback? onTap, bool warn = false, Key? key}) {
+    final c = ReferencePalette.of(context);
+    final body = Container(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 11),
+        decoration: BoxDecoration(
+            color: warn ? c.expense.withOpacity(.08) : c.panel,
+            border: warn
+                ? Border.all(color: c.expense.withOpacity(.35))
+                : null,
+            borderRadius: BorderRadius.circular(12)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          DisplayText(icon, style: const TextStyle(fontSize: 17, height: 1.3)),
+          const SizedBox(width: 10),
+          Expanded(
+              child: ReferenceMoneyText(text,
+                  style: const TextStyle(fontSize: 13, height: 1.55))),
+          if (onTap != null)
+            Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4, top: 3),
+                child: Icon(
+                    Directionality.of(context) == TextDirection.rtl
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 18,
+                    color: c.muted))
+        ]));
+    return Padding(
+        key: key,
+        padding: const EdgeInsets.only(top: 6),
+        child: onTap == null
+            ? body
+            : InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: onTap,
+                child: body));
+  }
 
   Widget reportHeading(String label) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
