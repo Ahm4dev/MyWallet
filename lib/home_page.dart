@@ -356,9 +356,14 @@ extension _HomePageSections on _HomeState {
                             ? const Color(0xfffde68a)
                             : Colors.white))
               ])));
-      final after = available == null || budget == null
+      // The same "budget remaining" shown in the tile above and on the
+      // budget page. When the budget as a whole is overspent nothing is left
+      // to spend, so nothing is subtracted (never added back).
+      final after = available == null ||
+              budget == null ||
+              budget['remaining'] == null
           ? null
-          : available - max(0, n(budget['remainingPositive']));
+          : available - max(0, n(budget['remaining']));
       return ReferenceCard(
           hero: true,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
