@@ -3,6 +3,8 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.view.WindowManager
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +25,20 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 class MainActivity: FlutterFragmentActivity() {
+    // The window behind Flutter uses the app's own background colour (light or
+    // dark as chosen in the app, not by the phone), so returning to the app
+    // never flashes a different colour before the first frame is drawn.
+    private fun applyWindowColor(color: Int) {
+        window.setBackgroundDrawable(ColorDrawable(color))
+        window.decorView.setBackgroundColor(color)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
+        if (prefs.contains("windowColor")) applyWindowColor(prefs.getInt("windowColor", 0))
+    }
+
     private var folderResult: MethodChannel.Result? = null
     /** Lets the user choose a folder for automatic backups and keeps write access to it. */
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -118,6 +134,13 @@ class MainActivity: FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mywallet/platform").setMethodCallHandler { call, result ->
             when(call.method) {
+                "windowColor" -> {
+                    val color = (call.arguments as Number).toLong().toInt()
+                    applyWindowColor(color)
+                    getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
+                        .edit().putInt("windowColor", color).apply()
+                    result.success(null)
+                }
                 "secure" -> {
                     if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

@@ -124,8 +124,8 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     }
     processing = true;
     var changedAny = false;
-    // Posting edits the data in place: drop cached totals before and after.
-    wallet.markChanged();
+    // Cached totals stay valid while nothing is posted (the cache also keys
+    // on the data content, so an in-place posting is never served stale).
     try {
       await exclusive(() async {
         final old = wallet.copy(), before = jsonEncode(old);
@@ -148,7 +148,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       });
     } finally {
       processing = false;
-      wallet.markChanged();
+      if (changedAny) wallet.markChanged();
       processedDay = today;
       processedRevision = revision.value;
     }
@@ -221,6 +221,10 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       if (!externalFlow && n(security['delay']) == 0) {
         nav.currentState?.popUntil((route) => route.isFirst);
         setState(() => locked = true);
+      } else if (!externalFlow) {
+        // The lock may be due on return: until that is decided the first
+        // frame shows a plain background, never the data then the lock.
+        setState(() => veiled = true);
       }
     }
     if (state == AppLifecycleState.resumed) {
@@ -235,7 +239,16 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         }
         backgroundAt = null;
       }
-      if (!locked) autoProcess();
+      // Lock decided above: drop the cover in the same frame (frames drawn
+      // before this event showed the plain background, never the data).
+      if (veiled) setState(() => veiled = false);
+      // Let the first frames after returning draw without heavy work; then
+      // post due items only if the day or the data changed meanwhile.
+      if (!locked) {
+        Future.delayed(const Duration(milliseconds: 700), () {
+          if (mounted && !locked) autoProcess(periodic: true);
+        });
+      }
     }
   }
 
@@ -265,6 +278,24 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       revision.value++;
       if (mounted) setState(() {});
     }
+  }
+
+  int? _windowColor;
+
+  /// Plain cover shown on return while a delayed PIN lock is decided.
+  bool veiled = false;
+
+  /// Keeps the Android window behind Flutter in the app's background colour
+  /// (sent only when it changes).
+  void syncWindowColor(Color color) {
+    if (widget.testMode || _windowColor == color.value) return;
+    _windowColor = color.value;
+    const MethodChannel('mywallet/platform')
+        .invokeMethod('windowColor', color.value)
+        .catchError((Object e) {
+      logQuiet('windowColor', e);
+      return null;
+    });
   }
 
   Future<void> setScreenPrivacy(bool enabled) async {
@@ -433,11 +464,17 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         builder: (context, child) {
           final media = MediaQuery.of(context),
               rootSize = referenceTextFactor(media.size.width) * 16;
+          final background = Theme.of(context).scaffoldBackgroundColor;
+          syncWindowColor(background);
           return MediaQuery(
               data: media.copyWith(
                   textScaler: ReferencePlatformTextScaler(
                       media.textScaler, rootSize / 16)),
-              child: AppNoticeHost(controller: notices, child: child!));
+              child: Stack(children: [
+                AppNoticeHost(controller: notices, child: child!),
+                if (veiled && !locked)
+                  Positioned.fill(child: ColoredBox(color: background)),
+              ]));
         },
         navigatorKey: nav,
         title: 'MyWallet',
