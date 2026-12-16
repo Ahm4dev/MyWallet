@@ -141,7 +141,7 @@ extension _TransactionsPageSections on _HomeState {
                       style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
-                          fontFamilyFallback: ['Noto Color Emoji']))),
+                          fontFamilyFallback: walletFontFallback))),
               const SizedBox(width: 10),
               Expanded(
                   child: Column(
@@ -171,11 +171,36 @@ extension _TransactionsPageSections on _HomeState {
                               fontSize: 10.5,
                               color: ReferencePalette.of(context).muted))
                   ])),
-              ReferenceMoneyText(
-                  '${income ? '+' : ''}${fmt((income || transfer ? 1 : -1) * n(t['amt']), t['cur'])}',
-                  style: TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700, color: color))
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                ReferenceMoneyText(
+                    '${income ? '+' : ''}${fmt((income || transfer ? 1 : -1) * n(t['amt']), t['cur'])}',
+                    style: TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w700, color: color)),
+                // A foreign-currency entry also shows its value in the main
+                // display currency, at the rate saved with the entry (the
+                // same value the day net and the totals use).
+                if (baseEquivalent(t) case final value?)
+                  ReferenceMoneyText(
+                      '≈ ${fmt((income || transfer ? 1 : -1) * value)}',
+                      key: ValueKey('tx-base-${t['id']}'),
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: ReferencePalette.of(context).muted))
+              ])
             ])));
+  }
+
+  /// Value of [t] in the main display currency when it was entered in
+  /// another one; null for main-currency entries or a missing rate.
+  double? baseEquivalent(Data t) {
+    if ('${t['cur'] ?? w.base}' == w.base) return null;
+    try {
+      final value = w.txBase(t);
+      return value.isFinite ? value : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   List<Widget> transactionGroups(List<Data> list, {bool header = true}) {
