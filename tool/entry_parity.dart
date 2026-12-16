@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/entry_rules.dart';
 import 'analytics_parity.dart' show compare;
+import 'fixture_zone.dart';
 
-void main() {
+void main(List<String> args) {
+  if (runInFixtureZone(args)) return;
   final root =
       jsonDecode(File('test/entry309_fixtures.json').readAsStringSync());
   walletClock = () => DateTime.parse(root['asOf']);

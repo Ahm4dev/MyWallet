@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mywallet_flutter/main.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/domain_updates.dart';
 import 'package:mywallet_flutter/entry_scroll.dart';

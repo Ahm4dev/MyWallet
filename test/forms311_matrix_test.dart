@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/main.dart';
 import 'package:mywallet_flutter/entry_sheet.dart';
-import 'package:mywallet_flutter/reference_ui.dart';
 import 'package:mywallet_flutter/account_appearance.dart';
 import 'reference_ui_test.dart' show ReferenceMemoryStorage;
 

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mywallet_flutter/reference_ui.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/transaction_editor.dart';
 import 'package:mywallet_flutter/voice_engine.dart';

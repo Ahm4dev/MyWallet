@@ -14,9 +14,10 @@ import 'engine.dart';
 import 'debt_plan.dart';
 import 'excel_wallet.dart';
 import 'entry_rules.dart';
+import 'backup_crypto.dart';
 
 /// Single source for the version shown in the app and written to backups.
-const appVersion = '3.0.49';
+const appVersion = '3.0.50';
 
 /// Logs an error that is intentionally not shown to the user.
 void logQuiet(String where, Object error) {
@@ -72,7 +73,17 @@ class Storage {
 
   bool get encrypted => keyLoader != null;
   Future<List<int>>? _key;
-  Future<List<int>> get key => _key ??= keyLoader!();
+
+  /// The data key, loaded once. A failed load (for example a Keystore that is
+  /// briefly unavailable) is not remembered, so the next read tries again.
+  Future<List<int>> get key {
+    final pending = _key ??= keyLoader!();
+    pending.then((_) {}, onError: (Object e) {
+      if (identical(_key, pending)) _key = null;
+    });
+    return pending;
+  }
+
   Completer<void>? _busy;
 
   /// Runs file jobs one at a time so two saves never share a temp file.
@@ -201,7 +212,59 @@ class Storage {
     final text = jsonEncode(s);
     return serial(() => _writeText(_securityFile, text));
   }
+
+  /// Key for password-protected backups (see backup_crypto.dart). Kept in
+  /// its own file, apart from the PIN settings, so changing or removing the
+  /// PIN never drops it.
+  File get _backupKeyFile => File(_path('backupkey.enc'));
+
+  /// Plain storage exists only for tests; it keeps the backup key in memory.
+  Data? _plainBackupKey;
+
+  Future<Data?> backupKey() async {
+    if (!encrypted) return _plainBackupKey;
+    return serial(() async {
+      final f = _backupKeyFile;
+      if (!await f.exists()) return null;
+      try {
+        final value = jsonDecode(await _readText(f));
+        return value is Map ? Map<String, dynamic>.from(value) : null;
+      } catch (e) {
+        logQuiet('backupKey', e);
+        return null;
+      }
+    });
+  }
+
+  /// Stores [value], or deletes the key when it is null.
+  Future<void> saveBackupKey(Data? value) async {
+    if (!encrypted) {
+      _plainBackupKey = value;
+      return;
+    }
+    return serial(() async {
+      if (value == null) {
+        if (await _backupKeyFile.exists()) await _backupKeyFile.delete();
+        return;
+      }
+      await _writeText(_backupKeyFile, jsonEncode(value));
+    });
+  }
 }
+
+/// Runs slow key derivation in a background isolate so the keypad and the
+/// progress bar keep moving (PBKDF2 here is pure Dart and takes seconds on a
+/// phone). Widget tests run it inline, where background isolates cannot
+/// finish under the fake test clock.
+Future<R> runOffUiThread<Q, R>(ComputeCallback<Q, R> job, Q input) =>
+    !kIsWeb && Platform.environment['FLUTTER_TEST'] == 'true'
+        ? Future.sync(() => job(input))
+        : compute(job, input);
+
+Future<String> _originalHashJob(List<String> args) =>
+    Security.originalHash(args[0], args[1]);
+Future<String> _hashJob(List<Object> args) =>
+    Security.hash(args[0] as String, args[1] as List<int>);
 
 class Security {
   static Future<String> hash(String pin, List<int> salt) async {
@@ -228,7 +291,7 @@ class Security {
       'version': 2,
       'len': pin.length,
       'salt': salt,
-      'hash': await originalHash(pin, salt),
+      'hash': await runOffUiThread(_originalHashJob, [pin, salt]),
       'bio': false,
       'delay': 0,
       'failures': 0,
@@ -238,8 +301,9 @@ class Security {
 
   static Future<bool> verify(String pin, Data state) async {
     final x = state['version'] == 2
-            ? await originalHash(pin, '${state['salt']}')
-            : await hash(pin, base64Decode(state['salt'])),
+            ? await runOffUiThread(_originalHashJob, [pin, '${state['salt']}'])
+            : await runOffUiThread(
+                _hashJob, <Object>[pin, base64Decode(state['salt'])]),
         a = utf8.encode(x),
         b = utf8.encode('${state['hash']}');
     var diff = a.length ^ b.length;
@@ -391,13 +455,20 @@ Future<void> cleanExports() async {
   }
 }
 
-Future<bool> exportJson(Wallet w) async {
+/// The JSON backup of [w], encrypted when a backup password is set.
+Future<Uint8List> walletBackupBytes(Wallet w, Data? backupKey) async {
+  final text = const JsonEncoder.withIndent('  ').convert(walletJsonBackup(w));
+  return validBackupKey(backupKey)
+      ? encryptBackupOffUi(text, backupKey!)
+      : Uint8List.fromList(utf8.encode(text));
+}
+
+Future<bool> exportJson(Wallet w, {Data? backupKey}) async {
   w.validate();
   await cleanExports();
   final d = await getTemporaryDirectory();
   final f = File('${d.path}/wallet-$today.json');
-  await f.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(walletJsonBackup(w)));
+  await f.writeAsBytes(await walletBackupBytes(w, backupKey), flush: true);
   final result =
       await Share.shareXFiles([XFile(f.path)], subject: 'MyWallet backup');
   return result.status == ShareResultStatus.success;
@@ -421,6 +492,10 @@ Wallet decodeImport(Uint8List bytes, String extension) {
   if (bytes.length > maxImportBytes) {
     throw const FormatException(
         'الملف أكبر من 25 ميجابايت / File is larger than 25 MB');
+  }
+  if (isEncryptedBackup(bytes)) {
+    throw const FormatException(
+        'النسخة محمية بكلمة مرور / This backup is password protected');
   }
   return extension == 'xlsx'
       ? importExcel(bytes)
@@ -459,12 +534,15 @@ class Reminders {
         for (final e in w.debtSchedule(d)) {
           if (n(e['left']) <= 0.5 || scheduled >= 24) continue;
           final day = DateTime.parse('${e['date']}');
-          final before = day.subtract(const Duration(days: 1)).add(const Duration(hours: 9)),
+          final before = day
+                  .subtract(const Duration(days: 1))
+                  .add(const Duration(hours: 9)),
               same = day.add(const Duration(hours: 9));
           final at = before.isAfter(DateTime.now()) ? before : same;
           if (!at.isAfter(DateTime.now())) continue;
           scheduled++;
-          final amount = '${(n(e['left']) / 100).toStringAsFixed(2)} ${d['cur']}';
+          final amount =
+              '${(n(e['left']) / 100).toStringAsFixed(2)} ${d['cur']}';
           final first = n(e['i']) == 0;
           due.add(MapEntry({
             't': english
@@ -482,7 +560,9 @@ class Reminders {
       if (d['arch'] == 1 || !validDate(d['due'])) continue;
       if (n(d['amt']) - n(d['paid']) <= 0) continue;
       final dueDay = DateTime.parse('${d['due']}');
-      final early = dueDay.subtract(const Duration(days: 2)).add(const Duration(hours: 9)),
+      final early = dueDay
+              .subtract(const Duration(days: 2))
+              .add(const Duration(hours: 9)),
           sameDay = dueDay.add(const Duration(hours: 9));
       final at = early.isAfter(DateTime.now()) ? early : sameDay;
       if (!at.isAfter(DateTime.now())) continue;

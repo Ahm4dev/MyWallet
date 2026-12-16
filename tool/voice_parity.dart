@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/voice_engine.dart';
 import 'analytics_parity.dart' show compare;
+import 'fixture_zone.dart';
 
-void main() {
+void main(List<String> args) {
+  if (runInFixtureZone(args)) return;
   final fixture =
       jsonDecode(File('test/voice_parity_fixtures.json').readAsStringSync());
   walletClock = () => DateTime.parse(fixture['asOf']);

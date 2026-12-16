@@ -3,6 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main, master]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -27,9 +28,24 @@ jobs:
         run: flutter test --concurrency=1
         env:
           MYWALLET_INSPECTION: ${{ runner.temp }}/inspection
+      - name: Parity with the original JavaScript
+        env:
+          MYWALLET_INSPECTION: ${{ runner.temp }}/inspection
+          # The fixtures were recorded in Saudi time (UTC+3).
+          TZ: Asia/Riyadh
+        run: |
+          failed=0
+          for t in tool/*_parity.dart; do
+            echo "::group::$t"
+            dart run "$t" || { echo "::error::$t failed"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit $failed
 
   build:
     needs: verify
+    # Pull requests are verified only; they never get the signing secrets.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

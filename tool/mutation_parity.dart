@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/integrity.dart';
 import 'analytics_parity.dart' show compare;
+import 'fixture_zone.dart';
 
 dynamic canonical(dynamic v) {
   if (v is List) {
@@ -18,7 +19,8 @@ dynamic canonical(dynamic v) {
   return v;
 }
 
-void main() {
+void main(List<String> args) {
+  if (runInFixtureZone(args)) return;
   final f =
       jsonDecode(File('test/mutation_parity_fixtures.json').readAsStringSync());
   walletClock = () => DateTime.parse(f['asOf']);
