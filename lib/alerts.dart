@@ -3,7 +3,12 @@ import 'debt_plan.dart';
 import 'original_metadata.dart';
 
 extension WalletAlerts on Wallet {
-  List<Data> alertList() {
+  // Price-age alerts look at the clock, so the cached list lasts an hour
+  // at most (and until the next change, like every cached total).
+  List<Data> alertList() => remember(
+      'alerts|${walletClock().hour}|${s['lang']}', _alertList);
+
+  List<Data> _alertList() {
     final result = <Data>[], english = s['lang'] == 'en';
     String tr(String ar, String en) => english ? en : ar;
     String cash(dynamic v, [String? c]) =>

@@ -368,6 +368,21 @@ class SpendingForecast {
   }
 
   static Data? month(Wallet w,
+          {String? period,
+          List<String> accounts = const [],
+          List<String> categories = const [],
+          List<String> currencies = const [],
+          bool archived = true}) =>
+      w.remember(
+          'forecast|${[period ?? monthNow, accounts.join(','), categories.join(','), currencies.join(','), archived].join('|')}',
+          () => _month(w,
+              period: period,
+              accounts: accounts,
+              categories: categories,
+              currencies: currencies,
+              archived: archived));
+
+  static Data? _month(Wallet w,
       {String? period,
       List<String> accounts = const [],
       List<String> categories = const [],

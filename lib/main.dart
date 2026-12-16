@@ -7422,7 +7422,8 @@ class _HomeState extends State<WalletHome> {
         MaterialPageRoute(
             builder: (ctx) => DynamicPage(
                 title: title,
-                build: build,
+                // Same read cache as the main tabs.
+                build: () => w.readScope(build),
                 onSwipe: onSwipe,
                 revision: widget.app.revision,
                 navigation: () => ReferenceNavigation(

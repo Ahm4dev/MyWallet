@@ -304,37 +304,93 @@ class Wallet {
     return moneyRound(n(t['amt']) * factor, base);
   }
 
-  /// Balances computed while [readScope] runs are remembered for that scope
-  /// only. A screen build reads the same balances many times and never
-  /// changes data, so nothing can go stale.
-  Map<String, double>? _balances;
-  Map<String, Data>? _cashFlows;
+  // ---------------------------------------------------------------------
+  // Read cache. Totals (balances, cash flows, period totals, the spending
+  // forecast, alerts) are computed once and reused by every screen and tab
+  // until the data changes.
+  //
+  // Reliability rules:
+  //  * It is consulted only inside [readScope] (screen builds, which never
+  //    write). Everywhere else, including every save, edit, validation and
+  //    automatic posting, results are always computed fresh.
+  //  * It is dropped by [markChanged] (called by the app at the start and
+  //    end of every save and automatic posting), and also whenever the day,
+  //    the wallet data object, the transactions list or its length, the
+  //    accounts, the rates or the base currency differ from when it was
+  //    filled, so even a change that skipped [markChanged] cannot be served
+  //    stale.
+  //  * Stored results are private copies; every reader gets its own copy.
+  // ---------------------------------------------------------------------
+  int revision = 0;
+  int _reading = 0;
+  final Map<String, Object?> _memo = {};
+  String _memoStamp = '';
+
+  void markChanged() {
+    revision++;
+    _memo.clear();
+  }
+
+  /// What the cache was filled from: the revision, the day and a
+  /// fingerprint of the whole data content, so any change at all, even one
+  /// made in place without saving, starts a fresh cache.
+  String get _stamp => '$revision|$today|${identityHashCode(s)}|${contentHash(s)}';
+
+  int _reuses = 0;
+
+  /// Times the self-check found a cached balance that no longer matched
+  /// (and dropped the cache). Expected to stay 0.
+  int cacheRepairs = 0;
+
   T readScope<T>(T Function() read) {
-    final outer = _balances == null;
-    if (outer) {
-      _balances = {};
-      _cashFlows = {};
+    if (_reading == 0) {
+      final stamp = _stamp;
+      if (stamp != _memoStamp) {
+        _memo.clear();
+        _memoStamp = stamp;
+      } else if (++_reuses % 20 == 0) {
+        _selfCheck();
+      }
     }
+    _reading++;
     try {
       return read();
     } finally {
-      if (outer) {
-        _balances = null;
-        _cashFlows = null;
+      _reading--;
+    }
+  }
+
+  /// [compute] once per data state while reading; a fresh copy each time.
+  T remember<T>(String key, T Function() compute) {
+    if (_reading == 0) return compute();
+    if (_memo.containsKey(key)) return deepCopy(_memo[key]) as T;
+    final value = compute();
+    _memo[key] = deepCopy(value);
+    return value;
+  }
+
+  /// Safety net: recompute every cached balance from scratch and drop the
+  /// whole cache if any of them differs.
+  void _selfCheck() {
+    for (final e in _memo.entries.toList()) {
+      if (!e.key.startsWith('b|')) continue;
+      final parts = e.key.split('|'),
+          account = accounts.where((a) => '${a['id']}' == parts[1]).firstOrNull;
+      if (account == null || _balance(account, parts[2]) != e.value) {
+        cacheRepairs++;
+        _memo.clear();
+        return;
       }
     }
   }
 
-  double balance(Data a, [String? cutoff]) {
-    final memo = _balances,
-        key = memo == null ? '' : '${a['id']}|${cutoff ?? today}|${a['open']}';
-    if (memo != null) {
-      final hit = memo[key];
-      if (hit != null) return hit;
-      return memo[key] = _balance(a, cutoff);
-    }
-    return _balance(a, cutoff);
-  }
+  /// Entries in the cache (tests and diagnostics).
+  int get cachedResults => _memo.length;
+
+  double balance(Data a, [String? cutoff]) => _reading == 0
+      ? _balance(a, cutoff)
+      : remember('b|${a['id']}|${cutoff ?? today}|${a['open']}|${a['cur']}',
+          () => _balance(a, cutoff));
 
   double _balance(Data a, [String? cutoff]) {
     double v = n(a['open']);
@@ -586,7 +642,9 @@ class Wallet {
     };
   }
 
-  Data budget(String m) {
+  Data budget(String m) => remember('bud|$m', () => _budget(m));
+
+  Data _budget(String m) {
     final items = list('bud').map((b) => budgetItem(b, m)).toList();
     double? total(String key) => items.any((i) => i[key] == null)
         ? null
@@ -821,11 +879,19 @@ class Wallet {
   }
 
   Data query(String from, String to,
-      {List<String> accounts = const [],
-      List<String> categories = const [],
-      List<String> currencies = const [],
-      bool future = false,
-      bool archived = true}) {
+          {List<String> accounts = const [],
+          List<String> categories = const [],
+          List<String> currencies = const [],
+          bool future = false,
+          bool archived = true}) =>
+      remember(
+          'q|${[from, to, accounts.join(','), categories.join(','), currencies.join(','), future, archived].join('|')}',
+          () => _query(from, to, accounts, categories, currencies, future,
+              archived));
+
+  Data _query(String from, String to, List<String> accounts,
+      List<String> categories, List<String> currencies, bool future,
+      bool archived) {
     final r = <String, dynamic>{
       'i': 0.0,
       'o': 0.0,
@@ -886,17 +952,10 @@ class Wallet {
       bool future = false,
       bool archived = true,
       bool includeSavings = false}) {
-    final memo = _cashFlows;
-    if (memo == null) {
-      return _cash(from, to, accounts, currencies, future, archived,
-          includeSavings);
-    }
-    final key = [from, to, accounts.join(','), currencies.join(','), future,
-      archived, includeSavings].join('|');
-    final hit = memo[key] ??= _cash(
-        from, to, accounts, currencies, future, archived, includeSavings);
-    // Hand out a copy so one reader's edits never reach another.
-    return {...hit, 'rows': rows(hit['rows'])};
+    return remember(
+        'c|${[from, to, accounts.join(','), currencies.join(','), future, archived, includeSavings].join('|')}',
+        () => _cash(from, to, accounts, currencies, future, archived,
+            includeSavings));
   }
 
   Data _cash(String from, String to, List<String> accounts,
@@ -1032,7 +1091,11 @@ class Wallet {
     return result;
   }
 
-  double debtLeftAt(Data d, String date) {
+  double debtLeftAt(Data d, String date) => _reading == 0
+      ? _debtLeftAt(d, date)
+      : remember('debt|$date|${jsonEncode(d)}', () => _debtLeftAt(d, date));
+
+  double _debtLeftAt(Data d, String date) {
     if ('${d['date'] ?? ''}'.compareTo(date) > 0) return 0;
     var paid = n(d['paid']);
     for (final t in txView) {
@@ -1053,6 +1116,15 @@ class Wallet {
   }
 
   Data wealthParts(String cutoff,
+          {List<String> accounts = const [],
+          List<String> currencies = const [],
+          bool archived = true}) =>
+      remember(
+          'wealth|$cutoff|${accounts.join(',')}|${currencies.join(',')}|$archived',
+          () => _wealthParts(cutoff,
+              accounts: accounts, currencies: currencies, archived: archived));
+
+  Data _wealthParts(String cutoff,
       {List<String> accounts = const [],
       List<String> currencies = const [],
       bool archived = true}) {
@@ -2831,4 +2903,66 @@ double calculate(String expression) {
     throw const FormatException('Invalid expression');
   }
   return result;
+}
+
+
+/// Copy of maps, lists and sets all the way down, keeping their exact
+/// runtime types (a List<Data> stays a List<Data>, a Map<String, double>
+/// stays one), so a cached result behaves exactly like a fresh one.
+Object? deepCopy(Object? value) {
+  if (value is List) {
+    final copy = value.toList(); // keeps the element type
+    for (var i = 0; i < copy.length; i++) {
+      final v = copy[i];
+      if (v is Map || v is List || v is Set) copy[i] = deepCopy(v);
+    }
+    return copy;
+  }
+  if (value is Set) return value.toSet();
+  if (value is Map) {
+    final copy = _sameTypeMap(value);
+    for (final k in copy.keys.toList()) {
+      final v = copy[k];
+      if (v is Map || v is List || v is Set) copy[k] = deepCopy(v);
+    }
+    return copy;
+  }
+  return value;
+}
+
+Map _sameTypeMap(Map m) {
+  // Most specific first: generic maps are covariant.
+  if (m is Map<String, double>) return Map<String, double>.of(m);
+  if (m is Map<String, int>) return Map<String, int>.of(m);
+  if (m is Map<String, num>) return Map<String, num>.of(m);
+  if (m is Map<String, String>) return Map<String, String>.of(m);
+  if (m is Map<String, bool>) return Map<String, bool>.of(m);
+  if (m is Map<String, List<double>>) return Map<String, List<double>>.of(m);
+  if (m is Map<String, Data>) return Map<String, Data>.of(m);
+  if (m is Map<String, List<Data>>) return Map<String, List<Data>>.of(m);
+  if (m is Map<String, dynamic>) return Map<String, dynamic>.of(m);
+  if (m is Map<int, double>) return Map<int, double>.of(m);
+  if (m is Map<int, dynamic>) return Map<int, dynamic>.of(m);
+  return Map.of(m);
+}
+
+
+/// Fingerprint of a data tree. Maps are hashed without regard to key order;
+/// lists in order. Equal content gives an equal value.
+int contentHash(Object? value) {
+  if (value is Map) {
+    var h = value.length;
+    for (final e in value.entries) {
+      h = (h + Object.hash(e.key, contentHash(e.value))) & 0x3fffffff;
+    }
+    return h;
+  }
+  if (value is List) {
+    var h = 7 + value.length;
+    for (final v in value) {
+      h = (h * 31 + contentHash(v)) & 0x3fffffff;
+    }
+    return h;
+  }
+  return value.hashCode;
 }

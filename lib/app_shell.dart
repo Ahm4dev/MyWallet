@@ -103,6 +103,8 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     }
     processing = true;
     var changedAny = false;
+    // Posting edits the data in place: drop cached totals before and after.
+    wallet.markChanged();
     try {
       await exclusive(() async {
         final old = wallet.copy(), before = jsonEncode(old);
@@ -125,6 +127,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       });
     } finally {
       processing = false;
+      wallet.markChanged();
       processedDay = today;
       processedRevision = revision.value;
     }
@@ -211,6 +214,9 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   Future<void> mutate(void Function() fn) async {
     if (saving || fatal != null) throw StateError('الحفظ غير متاح');
     saving = true;
+    // Cached totals are dropped before the change (so nothing computed
+    // during it is reused) and again after it, whether it saved or rolled back.
+    wallet.markChanged();
     try {
       await exclusive(() async {
         final old = wallet.copy();
@@ -227,6 +233,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       });
     } finally {
       saving = false;
+      wallet.markChanged();
       revision.value++;
       if (mounted) setState(() {});
     }
