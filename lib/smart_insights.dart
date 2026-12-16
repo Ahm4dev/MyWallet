@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'debt_plan.dart';
 import 'engine.dart';
+import 'expense_nature.dart';
 import 'spending_forecast.dart';
 
 /// Facts behind the smart insights of the reports page. Everything here is
@@ -70,6 +71,12 @@ extension SmartInsights on Wallet {
         {
           'cat': c,
           'delta': n(now['c'][c]) - n(before['c'][c]),
+          'nature': natureOf(c, asOf: s.to),
+          // A fixed cost or bill paid in one period and not (yet) in the
+          // other: the difference is when it was paid, not how much.
+          'timing': {ExpenseNature.fixed, ExpenseNature.bill}
+                  .contains(natureOf(c, asOf: s.to)) &&
+              (n(now['c'][c]) == 0 || n(before['c'][c]) == 0),
         }
     ]
         .where((e) =>
@@ -127,15 +134,19 @@ extension SmartInsights on Wallet {
     if (n(base['months']) < 2) return empty;
     final now = _q(s, s.from, s.to);
     if (now['invalid'] == true) return empty;
-    // Fixed costs (rent, insurance…) follow their own calendar, not a habit.
+    // Only habits are compared with habits: rent, bills, seasonal and
+    // unplanned costs, and giving follow their own calendar.
     final fixedCats = {
       for (final i in fixedItems(asOf: s.to))
         if (i['strong'] == true) '${i['cat']}'
     };
+    bool skip(String c) =>
+        fixedCats.contains(c) ||
+        !ExpenseNature.habitual(natureOf(c, asOf: s.to));
     final usual = Map<String, double>.from(base['cats'])
-          ..removeWhere((k, _) => fixedCats.contains(k)),
+          ..removeWhere((k, _) => skip(k)),
         current = Map<String, dynamic>.from(now['c'])
-          ..removeWhere((k, _) => fixedCats.contains(k)),
+          ..removeWhere((k, _) => skip(k)),
         // A difference must be worth noticing: 3% of a usual month's spend.
         floor = math.max(n(base['expense']) * .03, 500.0);
     final above = <Data>[], below = <Data>[];
@@ -249,15 +260,22 @@ extension SmartInsights on Wallet {
     // Rent, insurance, subscriptions… paid in at least two of the last three
     // complete months: their average month.
     for (final cat in byCat.keys) {
-      if (!fixedHints.contains(cat)) continue;
+      if (!const {ExpenseNature.fixed, ExpenseNature.bill}
+          .contains(declaredNature(cat) ??
+              (fixedHints.contains(cat) ? ExpenseNature.fixed : null))) {
+        continue;
+      }
       final perMonth = <String, double>{};
       for (final p in byCat[cat]!) {
         final m = '${p['date']}'.substring(0, 7);
         if (m != month) perMonth[m] = (perMonth[m] ?? 0) + n(p['v']);
       }
       if (perMonth.length >= 2) {
-        put(cat, perMonth.values.fold(0.0, (a, b) => a + b) / perMonth.length,
-            'category');
+        final usual =
+            perMonth.values.fold(0.0, (a, b) => a + b) / perMonth.length;
+        // Already paid this month at a new amount (a raise): the new one.
+        final now = paidThisMonth(cat);
+        put(cat, now >= usual * .8 ? now : usual, 'category');
       }
     }
 
@@ -288,6 +306,8 @@ extension SmartInsights on Wallet {
     for (final g in repeating) {
       put('${g['cat']}', n(g['amount']), 'repeat');
     }
+    // Same amount every month and not a recurring entry yet: worth one.
+    final repeatingCats = {for (final g in repeating) '${g['cat']}'};
     return [
       for (final i in items.values)
         () {
@@ -301,6 +321,12 @@ extension SmartInsights on Wallet {
             // insurance… category. A repeating amount alone is only a guess:
             // it is suggested as a recurring entry, nothing more.
             'strong': i['source'] != 'repeat',
+            // A bill whose amount moves (electricity) would be wrong as a
+            // recurring entry every month; a steady one (a phone plan) is not.
+            'repeats': i['source'] != 'rec' &&
+                repeatingCats.contains(i['cat']) &&
+                (declaredNature('${i['cat']}') != ExpenseNature.bill ||
+                    n((categoryProfiles(asOf: day)['cats'] as Map)[i['cat']]?['cv']) < .05),
             'paid': paid,
             'left': due ? amount - paid : 0.0,
             'due': due,
@@ -329,8 +355,14 @@ extension SmartInsights on Wallet {
       'items': items,
       'candidates': [
         for (final i in items)
-          if (i['source'] == 'repeat')
-            {'cat': i['cat'], 'amount': i['amount']}
+          if (i['repeats'] == true)
+            {
+              'cat': i['cat'],
+              // Paid this month at a new amount: suggest the new one.
+              'amount': n(i['paid']) >= n(i['amount']) * .8
+                  ? n(i['paid'])
+                  : i['amount']
+            }
       ].take(2).toList(),
       'fixed': items.fold<double>(0, (t, i) => t + n(i['amount'])),
       'usualIncome': months == 0 ? 0.0 : income / months,

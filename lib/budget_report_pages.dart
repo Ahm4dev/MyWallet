@@ -1167,6 +1167,146 @@ extension _BudgetReportPageSections on _HomeState {
 /// Smart insights of the reports page: the facts come from
 /// smart_insights.dart, the wording and the order of importance from here.
 extension _SmartInsightsCard on _HomeState {
+  /// One adviser's sentence for a category fact from
+  /// [ExpenseNatures.categoryAdvice]: icon, text and whether it is a warning.
+  /// The wording follows the category's nature: essentials are planned, not
+  /// cut; flexible spending is where savings come from; seasonal and
+  /// unplanned costs are prepared for, not blamed; giving is never a target.
+  (String, String, bool)? adviceText(Data f,
+      {required String Function(Object?) cat,
+      required String Function(double) pct,
+      required String Function(List<String>) names}) {
+    final c = cat(f['cat']), nature = '${f['nature']}';
+    String count(Object? v) {
+      final s = '${n(v).round()}';
+      return w.s['nfmt'] == 'hindi' && !en
+          ? s.split('').map((d) => '٠١٢٣٤٥٦٧٨٩'[int.parse(d)]).join()
+          : s;
+    }
+
+    final essential = nature == ExpenseNature.essential;
+    switch (f['kind']) {
+      case 'over':
+        final excess = money(f['excess']),
+            repeated = n(f['overMonths']) >= 2,
+            avg = money(f['recentAvg']);
+        final head =
+            '$c ${tr('تجاوز موازنته بـ', 'is over its budget by')} $excess (${money(f['spent'])} ${tr('من', 'of')} ${money(f['budget'])}).';
+        return switch (nature) {
+          ExpenseNature.essential => ('⚠️',
+              '$head ${repeated ? '${tr('وتكرر التجاوز في', 'It was also over in')} ${count(f['overMonths'])} ${tr('من آخر', 'of the last')} ${count(f['recentMonths'])} ${tr('أشهر بمتوسط', 'months, averaging')} $avg${tr('؛ ولأنه مصروف أساسي فالأرجح أن الموازنة أقل من واقعك: اجعلها نحو', '; as an essential, the budget is probably below reality: set it near')} $avg.' : tr('ولأنه مصروف أساسي لا يمكن إيقافه، خطّط ما تبقى من مشترياته بقائمة أسبوعية وعوّض الفرق من بند مرن.', 'As an essential it cannot simply stop: plan the rest of the month with a weekly list and take the difference from a flexible category.')}',
+              true),
+          ExpenseNature.seasonal => ('🗓️',
+              '$head ${tr('وهو مصروف موسمي يأتي دفعة واحدة؛ لا بأس إن كان مخططًا، والأنسب أن تُجمع موازنته شهريًا كرصيد بدل سقف لكل شهر.', 'It is seasonal and comes at once; fine if planned, and its budget works better as a fund saved monthly than as a monthly cap.')}',
+              false),
+          ExpenseNature.irregular => ('🩺',
+              '$head ${tr('وهو مصروف طارئ بطبيعته لا يُلام عليه؛ المهم أن يُغطّى من احتياطي الطوارئ لا من بنود الشهر الأساسية.', 'It is unplanned by nature, nothing to blame; what matters is covering it from an emergency reserve, not from the month\'s essentials.')}',
+              false),
+          _ => ('⚠️',
+              '$head ${tr('كل إنفاق إضافي عليه هذا الشهر يُقتطع من ادخارك مباشرة؛ أجّل ما يمكن تأجيله منه إلى الشهر القادم.', 'Every extra spend on it this month comes straight out of your savings; postpone what can wait until next month.')}',
+              true),
+        };
+      case 'pace':
+        final cause = switch (f['reason']) {
+          'ticket' => ' ${tr('السبب أن متوسط المرة ارتفع إلى', 'Each time now costs')} ${money(f['ticket'])} ${tr('بعد', 'against')} ${money(f['usualTicket'])}${tr(' مع أن عدد المرات طبيعي.', ', at the usual frequency.')}',
+          'count' => ' ${tr('السبب عدد المرات:', 'It is how often:')} ${count(f['count'])} ${tr('مقابل', 'against')} ${count(f['usualCount'])} ${tr('عادةً حتى هذا اليوم.', 'usually by this day.')}',
+          'both' => ' ${tr('زاد عدد المرات وقيمة كل مرة معًا.', 'Both how often and how much each time went up.')}',
+          _ => '',
+        };
+        return essential
+            ? ('🧭',
+                '${tr('بوتيرتك المعتادة سيصل', 'At your usual pace')} $c ${tr('إلى نحو', 'will reach about')} ${money(f['projected'])} ${tr('من موازنة', 'of a budget of')} ${money(f['budget'])}. ${tr('ليبقى ضمنها خصّص له نحو', 'To stay within it, allow about')} ${money(f['weekly'])} ${tr('أسبوعيًا لبقية الشهر.', 'a week for the rest of the month.')}$cause',
+                false)
+            : ('🧭',
+                '${tr('بوتيرتك الحالية سيتجاوز', 'At this pace')} $c ${tr('موازنته (المتوقع', 'will go over budget (expected')} ${money(f['projected'])} ${tr('من', 'of')} ${money(f['budget'])}). ${tr('المتبقي فيه', 'What is left is')} ${money(f['left'])}${tr('، أي نحو', ', about')} ${money(f['weekly'])} ${tr('أسبوعيًا حتى نهاية الشهر.', 'a week until month end.')}$cause',
+                true);
+      case 'unrealistic':
+        final kind = switch (nature) {
+          ExpenseNature.fixed => tr('ثابت', 'a fixed cost'),
+          ExpenseNature.bill => tr('فاتورة', 'a bill'),
+          _ => tr('أساسي', 'an essential'),
+        };
+        return ('🎯',
+            '${tr('موازنة', 'The budget for')} $c (${money(f['budget'])}) ${tr('أقل من إنفاقك الفعلي في آخر 3 أشهر (متوسط', 'is below what you actually spent in the last 3 months (average')} ${money(f['recentAvg'])}). ${tr('ولأنه مصروف', 'As')} $kind${tr('، فالموازنة الواقعية نحو', ', a realistic budget is about')} ${money(f['recentAvg'])}${tr('؛ التقدير الواقعي يجعل باقي الأرقام صادقة.', '; realistic budgets keep the other numbers honest.')}',
+            false);
+      case 'slack':
+        return ('🪙',
+            '${tr('موازنة', 'The budget for')} $c (${money(f['budget'])}) ${tr('أعلى بكثير من إنفاقك (متوسط', 'is far above your spending (average')} ${money(f['recentAvg'])} ${tr('في آخر 3 أشهر)؛ يمكن نقل نحو', 'in the last 3 months); about')} ${money(n(f['budget']) - n(f['recentAvg']))} ${tr('شهريًا إلى الادخار أو إلى بند أحوج.', 'a month could go to savings or a tighter category.')}',
+            false);
+      case 'above':
+        final up = pct((n(f['spent']) / max(1, n(f['usual'])) - 1) * 100);
+        final head =
+            '$c ${tr('أعلى من عادتك بـ', 'is above your usual by')} $up ${tr('حتى اليوم', 'so far')} (${money(f['spent'])} ${tr('مقابل', 'against')} ${money(f['usual'])})';
+        final why = switch (f['reason']) {
+          'new' => null,
+          'count' => essential
+              ? '${tr('؛ السبب عدد مرات الشراء', '; the cause is more trips')} (${count(f['count'])} ${tr('مقابل', 'against')} ${count(f['usualCount'])} ${tr('عادةً) وقيمة المرة طبيعية — ربما شراء متفرق بدل مرة أسبوعية مخططة.', 'usually) at a normal size — perhaps scattered shopping instead of one planned weekly trip.')}'
+              : '${tr('؛ السبب عدد المرات', '; the cause is how often')} (${count(f['count'])} ${tr('مقابل', 'against')} ${count(f['usualCount'])} ${tr('عادةً)، وكل مرة أقل أسبوعيًا توفر نحو', 'usually); one time fewer a week saves about')} ${money(n(f['ticket']) * 4)} ${tr('شهريًا.', 'a month.')}',
+          'ticket' => essential
+              ? '${tr('؛ عدد المرات طبيعي لكن متوسط المرة ارتفع إلى', '; trips are normal but the average basket rose to')} ${money(f['ticket'])} ${tr('من', 'from')} ${money(f['usualTicket'])} ${tr('— قد يكون ارتفاع أسعار أو شراء بكميات أكبر.', '— higher prices or buying in bulk.')}'
+              : '${tr('؛ عدد المرات طبيعي لكن متوسط المرة ارتفع إلى', '; frequency is normal but each time now costs')} ${money(f['ticket'])} ${tr('من', 'against')} ${money(f['usualTicket'])}.',
+          _ => tr('؛ زاد عدد المرات وقيمة كل مرة معًا.', '; both how often and how much each time went up.'),
+        };
+        if (f['reason'] == 'new') {
+          return ('🔎',
+              '$c ${tr('غير معتاد هذا الشهر:', 'is unusual this month:')} ${money(f['spent'])} ${tr('ولم يكن يُصرف عليه عادةً حتى هذا اليوم.', 'with little or nothing by this day before.')}',
+              false);
+        }
+        return ('🔎', '$head${why ?? '.'}', false);
+      case 'below':
+        return essential
+            ? ('🛒',
+                '$c ${tr('أقل من عادتك بـ', 'is below your usual by')} ${money(f['saved'])} ${tr('حتى الآن؛ ولأنه مصروف أساسي، تأكد أن ذلك ليس تأجيلًا لمشتريات ستأتي لاحقًا في الشهر.', 'so far; as an essential, check it is not just shopping put off to later in the month.')}',
+                false)
+            : ('👏',
+                '${tr('أنفقت على', 'You spent')} $c ${tr('أقل من عادتك بـ', 'less than usual by')} ${money(f['saved'])} ${tr('حتى الآن؛ فرق حقيقي يمكن تحويله للادخار.', 'so far; a real difference you can move to savings.')}',
+                false);
+      case 'bill-high':
+        final last = f['sameLastYear'];
+        return f['seasonal'] == true
+            ? ('🌡️',
+                '$c ${tr('أعلى من متوسطها', 'is above its average')} (${money(f['spent'])} ${tr('مقابل', 'against')} ${money(f['usual'])})${tr('، وهذا نمط موسمي متوقع: كانت', ', an expected seasonal pattern: it was')} ${money(last)} ${tr('في نفس الشهر العام الماضي.', 'in the same month last year.')}',
+                false)
+            : ('🧾',
+                '$c ${tr('أعلى من متوسطها بـ', 'is above its average by')} ${pct((n(f['spent']) / n(f['usual']) - 1) * 100)} (${money(f['spent'])} ${tr('مقابل', 'against')} ${money(f['usual'])})${last == null ? '' : '${tr('، وكانت', ', and was')} ${money(last)} ${tr('في نفس الشهر العام الماضي', 'in the same month last year')}'}${tr('؛ لا يبدو موسميًا، فراجع الفاتورة أو الاستهلاك.', '; it does not look seasonal, so check the bill or the usage.')}',
+                true);
+      case 'seasonal-now':
+        return ('🗓️',
+            '$c ${tr('مصروف موسمي:', 'is seasonal:')} ${money(f['spent'])} ${tr('هذا الشهر مقابل متوسط شهري', 'this month against a monthly average of')} ${money(f['avgMonthly'])} ${tr('على مدار السنة', 'over the year')}${f['repeats'] == true ? '${tr('، ويتكرر في هذا الوقت (', ', and it recurs at this time (')}${money(f['sameLastYear'])} ${tr('في نفس الشهر العام الماضي)', 'in the same month last year)')}' : ''}. ${tr('تجنيب نحو', 'Setting aside about')} ${money(f['avgMonthly'])} ${tr('شهريًا له يجعل هذه المواسم بلا ضغط على الشهر.', 'a month for it takes the pressure off months like this.')}',
+            false);
+      case 'seasonal-ahead':
+        return ('📆',
+            '${tr('استعد لشهر', 'Get ready for')} ${monthLabel('${f['month']}')}: ${tr('أنفقت', 'you spent')} ${money(f['amount'])} ${tr('على', 'on')} $c ${tr('في نفس الشهر العام الماضي؛ البدء بتجنيب جزء منه الآن يخفف الضغط.', 'in the same month last year; setting part aside now eases it.')}',
+            false);
+      case 'irregular':
+        return ('🩺',
+            '$c: ${money(f['spent'])} ${tr('هذا الشهر', 'this month')}${n(f['avgMonthly']) > 0 ? ' ${tr('مقابل متوسط شهري', 'against a monthly average of')} ${money(f['avgMonthly'])}' : ''}. ${tr('هذا مصروف طارئ بطبيعته لا يُقاس بالعادة؛ وجود احتياطي طوارئ يغطي مثله يحمي بقية خططك.', 'This is unplanned by nature and not a habit; an emergency reserve that covers costs like it protects the rest of your plans.')}',
+            false);
+      case 'fees':
+        return ('🏧',
+            '${tr('دفعت', 'You paid')} ${money(f['spent'])} ${tr('رسومًا بنكية هذا الشهر، ونحو', 'in bank fees this month, and about')} ${money(f['year'])} ${tr('خلال السنة. كثير منها يمكن تجنبه: باقة حساب مناسبة، والسحب من صراف بنكك، وتجميع التحويلات.', 'over the year. Much of it is avoidable: the right account plan, your own bank\'s ATMs, and fewer, grouped transfers.')}',
+            false);
+      case 'fixed-changed':
+        final latest = n(f['latest']), usual = n(f['usual']), diff = latest - usual;
+        final budget = f['budget'] == null ? null : n(f['budget']);
+        final fix = budget != null && (budget - latest).abs() >= 100
+            ? tr(' حدّث بنده في الموازنة ليعكس المبلغ الجديد.', ' Update its budget item to the new amount.')
+            : '';
+        return diff > 0
+            ? ('📌',
+                '$c ${tr('أصبح', 'is now')} ${money(latest)} ${tr('بعد أن كان', 'after usually')} ${money(usual)}${tr(' عادةً', '')} (+${money(diff)} ${tr('شهريًا، نحو', 'a month, about')} ${money(diff * 12)} ${tr('سنويًا).', 'a year).')}$fix',
+                true)
+            : ('📌',
+                '$c ${tr('انخفض إلى', 'went down to')} ${money(latest)} ${tr('بعد أن كان', 'from')} ${money(usual)} (−${money(-diff)} ${tr('شهريًا)؛ وفر ثابت يمكن توجيهه للادخار كل شهر.', 'a month); a lasting saving you can send to savings every month.')}$fix',
+                false);
+      case 'flexible-share':
+        return ('🎛️',
+            '${tr('الإنفاق المرن', 'Flexible spending')} (${names([for (final x in f['cats']) catName('$x')])}) ${tr('بلغ', 'reached')} ${money(f['amount'])} ${tr('هذا الشهر، أي', 'this month,')} ${pct(n(f['share']) * 100)} ${tr('من مصروفاتك. هذا هو الجزء الأسهل في التحكم، وأي توفير حقيقي يبدأ منه.', 'of your spending. It is the easiest part to steer, and real savings start there.')}',
+            false);
+    }
+    return null;
+  }
+
   Widget smartInsightsCard(
       {required Data range,
       required List<String> accounts,
@@ -1204,7 +1344,7 @@ extension _SmartInsightsCard on _HomeState {
     }
     String names(List<String> list) => list.length <= 1
         ? list.join()
-        : '${list.sublist(0, list.length - 1).join('، ')} ${tr('و', 'and ')}${list.last}';
+        : '${list.sublist(0, list.length - 1).join(tr('، ', ', '))} ${tr('و', 'and ')}${list.last}';
 
     // [priority, icon, text, onTap, warn]
     final items = <(double, String, String, VoidCallback?, bool)>[];
@@ -1249,7 +1389,14 @@ extension _SmartInsightsCard on _HomeState {
           80,
           delta > 0 ? '📈' : '📉',
           '${delta > 0 ? tr('المصروفات أعلى بـ', 'Spending is up by') : tr('المصروفات أقل بـ', 'Spending is down by')} ${money(delta.abs())} ${tr('عن نفس الفترة السابقة', 'on the same period before')}'
-          '${drivers.isEmpty ? '.' : '${delta > 0 ? tr('؛ أكثر ما رفعها: ', '; mostly: ') : tr('؛ أكثر ما خفّضها: ', '; mostly: ')}${drivers.map((d) => '${cat(d['cat'])} (${signed(n(d['delta']))})').join('، ')}.'}',
+          '${drivers.isEmpty ? '.' : '${delta > 0 ? tr('؛ أكثر ما رفعها: ', '; mostly: ') : tr('؛ أكثر ما خفّضها: ', '; mostly: ')}${drivers.map((d) => '${cat(d['cat'])} (${signed(n(d['delta']))}${switch (d['timing'] == true ? 'timing' : d['nature']) {
+                'timing' => tr('، توقيت دفع', ', payment timing'),
+                ExpenseNature.seasonal => tr('، موسمي', ', seasonal'),
+                ExpenseNature.irregular => tr('، طارئ', ', unplanned'),
+                ExpenseNature.giving => tr('، عطاء', ', giving'),
+                _ => ''
+              }})').join(tr('، ', ', '))}.'}'
+          '${drivers.isNotEmpty && drivers.every((d) => d['timing'] == true) ? tr(' الفرق في توقيت دفع مصروفات ثابتة، وليس زيادة أو توفيرًا حقيقيًا.', ' The difference is when fixed costs were paid, not a real change.') : ''}',
           onTap: drivers.isEmpty
               ? null
               : () => drillTransactions(
@@ -1262,34 +1409,34 @@ extension _SmartInsightsCard on _HomeState {
       }
     }
 
-    // 2. Against your usual spending up to the same day of the month.
-    final habit = w.habitAnomalies(scope);
-    final above = rows(habit['above']);
-    for (var i = 0; i < above.length; i++) {
-      final a = above[i], usual = n(a['usual']), spent = n(a['spent']);
-      add(
-          70.0 - i,
-          '🔎',
-          usual > 0
-              ? '${cat(a['cat'])} ${tr('أعلى من عادتك بـ', 'is above your usual by')} ${pct((spent / usual - 1) * 100)}: ${money(spent)} ${tr('مقابل', 'against')} ${money(usual)} ${tr('في المعتاد حتى نفس اليوم.', 'usually by this day.')}'
-              : '${cat(a['cat'])} ${tr('غير معتاد هذا الشهر:', 'is unusual this month:')} ${money(spent)} ${tr('ولم يكن يُصرف عليه عادةً حتى هذا اليوم.', 'with little or nothing by this day before.')}',
-          onTap: () => drillTransactions(type: 'out', category: '${a['cat']}'));
-    }
-    for (final b in rows(habit['below'])) {
-      add(35, '👏',
-          '${tr('أنفقت على', 'You spent')} ${cat(b['cat'])} ${tr('أقل من عادتك بـ', 'less than usual by')} ${money(b['saved'])} ${tr('حتى الآن.', 'so far.')}',
-          onTap: () => drillTransactions(type: 'out', category: '${b['cat']}'));
-    }
-
-    // 5. What returning to the habit would save.
-    final chance = w.savingsChance(habit);
-    if (chance != null) {
-      final goal = chance['goal'] as Map?, share = n(chance['goalShare']);
-      add(
-          65,
-          '💡',
-          '${tr('لو بقي', 'Keeping')} ${names([for (final c in chance['cats']) catName('$c')])} ${tr('عند معدلك لوفّرت نحو', 'at your usual level would save about')} ${money(chance['amount'])} ${tr('هذا الشهر', 'this month')}'
-          '${goal == null ? '.' : share >= 1 ? '${tr('، وهذا يكفي لإكمال هدف', ', enough to complete the goal')} «${goal['name']}».' : '${tr('، أي', ', that is')} ${pct(share * 100)} ${tr('من المتبقي لهدف', 'of what is left for the goal')} «${goal['name']}».'}');
+    // 2. Each category judged by its nature, its history and its budget.
+    if (scope.monthly && from.substring(0, 7) == monthNow && !scope.filtered) {
+      final advice = w.categoryAdvice();
+      for (final f in advice) {
+        final worded = adviceText(f, cat: cat, pct: pct, names: names);
+        if (worded == null) continue;
+        add(n(f['p']), worded.$1, worded.$2,
+            warn: worded.$3,
+            onTap: f['cat'] == null
+                ? null
+                : () => drillTransactions(type: 'out', category: '${f['cat']}'));
+      }
+      // 5. What returning the flexible spending to its habit would save.
+      final flexibleAbove = [
+        for (final f in advice)
+          if (f['kind'] == 'above' && f['nature'] != ExpenseNature.essential)
+            {'cat': f['cat'], 'excess': f['excess']}
+      ];
+      final chance = w.savingsChance({'above': flexibleAbove});
+      if (chance != null &&
+          (chance['goal'] != null || (chance['cats'] as List).length > 1)) {
+        final goal = chance['goal'] as Map?, share = n(chance['goalShare']);
+        add(
+            65,
+            '💡',
+            '${tr('لو عاد', 'Bringing')} ${names([for (final c in chance['cats']) catName('$c')])} ${tr('إلى معدلك المعتاد لوفّرت نحو', 'back to your usual level would save about')} ${money(chance['amount'])} ${tr('هذا الشهر', 'this month')}'
+            '${goal == null ? '.' : share >= 1 ? '${tr('، وهذا يكفي لإكمال هدف', ', enough to complete the goal')} «${goal['name']}».' : '${tr('، أي', ', that is')} ${pct(share * 100)} ${tr('من المتبقي لهدف', 'of what is left for the goal')} «${goal['name']}».'}');
+      }
     }
 
     // 6. The same month last year.
@@ -1339,10 +1486,15 @@ extension _SmartInsightsCard on _HomeState {
 
     // The earlier insights, lower in the order.
     if (rankCats.isNotEmpty) {
+      // Rent at the top says nothing new: the largest category you can steer.
+      bool committed(Object? c) => const {ExpenseNature.fixed, ExpenseNature.bill}
+          .contains(w.natureOf('$c'));
+      final top = rankCats.where((e) => !committed(e.key)).firstOrNull ??
+          rankCats.first;
+      final afterFixed = top.key != rankCats.first.key;
       add(30, '🏷️',
-          '${tr('أعلى تصنيف إنفاقًا:', 'Top spending category:')} ${catIcon(rankCats.first.key, 'out')} ${catName(rankCats.first.key)} — ${n(expense) > 0 ? (n(rankCats.first.value) / n(expense) * 100).toStringAsFixed(2) : '0'}% ${tr('من المصروفات', 'of expenses')} (${money(rankCats.first.value)}).',
-          onTap: () => drillTransactions(
-              type: 'out', category: '${rankCats.first.key}'));
+          '${afterFixed ? tr('أعلى تصنيف إنفاقًا بعد المصروفات الثابتة والفواتير:', 'Top spending category after fixed costs and bills:') : tr('أعلى تصنيف إنفاقًا:', 'Top spending category:')} ${catIcon(top.key, 'out')} ${catName(top.key)} — ${n(expense) > 0 ? (n(top.value) / n(expense) * 100).toStringAsFixed(2) : '0'}% ${tr('من المصروفات', 'of expenses')} (${money(top.value)}).',
+          onTap: () => drillTransactions(type: 'out', category: '${top.key}'));
     }
     if (SpendingForecast.month(w,
                 accounts: accounts,
@@ -1354,8 +1506,22 @@ extension _SmartInsightsCard on _HomeState {
           '${tr('المصروفات المتوقعة بنهاية الشهر:', 'Projected month-end expenses:')} ${money(projected)}${tr('، حسب النمط المسجل والمصروفات المجدولة.', ', based on recorded patterns and scheduled expenses.')}');
     }
     if (days.isNotEmpty) {
+      final date = days.first.key, dayTotal = n(days.first.value['o']);
+      final byCat = <String, double>{};
+      for (final t in w.txView) {
+        if (t['date'] != date || t['type'] != 'out') continue;
+        try {
+          byCat['${t['cat']}'] = (byCat['${t['cat']}'] ?? 0) + w.txBase(t);
+        } catch (_) {}
+      }
+      final paid = byCat.entries
+          .where((e) =>
+              const {ExpenseNature.fixed, ExpenseNature.bill}.contains(w.natureOf(e.key)) &&
+              e.value >= dayTotal * .5)
+          .map((e) => e.key)
+          .firstOrNull;
       add(20, '📅',
-          '${tr('أكثر يوم إنفاقًا:', 'Highest spending day:')} ${dayName(days.first.key)} (${money(days.first.value['o'])}).',
+          '${tr('أكثر يوم إنفاقًا:', 'Highest spending day:')} ${dayName(date)} (${money(dayTotal)})${paid == null ? '.' : '${tr('، وهو يوم دفع', ', the day you paid')} ${catName(paid)}.'}',
           onTap: () => drillTransactions(
               type: 'out', from: days.first.key, to: days.first.key));
     }
