@@ -457,7 +457,24 @@ extension _BudgetReportPageSections on _HomeState {
         expense = bad ? null : n(q['o']),
         net = bad ? null : n(q['i']) - n(q['o']),
         elapsed = n(range['eff']),
-        ratio = income != null && income > 0 ? net! / income * 100 : null;
+        // Income usually comes at once, early in the period: for the surplus
+        // ratio count only the share of it that belongs to the days passed
+        // (3,000 on day 15 of a 30-day month counts as 1,500). A finished
+        // period counts all of it.
+        periodDays = range['empty'] == true
+            ? 0
+            : DateTime.parse('${range['fullTo']}')
+                    .difference(DateTime.parse(from))
+                    .inDays +
+                1,
+        earned = income == null
+            ? null
+            : periodDays > 0 && elapsed > 0 && elapsed < periodDays
+                ? income * elapsed / periodDays
+                : income,
+        ratio = earned != null && earned > 0
+            ? (earned - expense!) / earned * 100
+            : null;
     final txs = rows(q['all']),
         outTx = txs.where((t) => t['type'] == 'out').toList()
           ..sort((a, b) => w.txBase(b).compareTo(w.txBase(a))),
@@ -851,7 +868,12 @@ extension _BudgetReportPageSections on _HomeState {
             [tr('عدد التصنيفات', 'Categories'), '${chartCats.length}'],
             [
               tr('الأعلى', 'Highest'),
-              chartCats.isEmpty ? '—' : catName(chartCats.keys.first)
+              chartCats.isEmpty
+                  ? '—'
+                  : catName((chartCats.entries.toList()
+                        ..sort((a, b) => n(b.value).compareTo(n(a.value))))
+                      .first
+                      .key)
             ]
           ])
             Expanded(
