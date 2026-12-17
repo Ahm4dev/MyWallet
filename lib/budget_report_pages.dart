@@ -460,7 +460,8 @@ extension _BudgetReportPageSections on _HomeState {
         // Income usually comes at once, early in the period: for the surplus
         // ratio count only the share of it that belongs to the days passed
         // (3,000 on day 15 of a 30-day month counts as 1,500). A finished
-        // period counts all of it.
+        // period counts all of it. Used by the surplus ratio and by the
+        // income-versus-expenses card.
         periodDays = range['empty'] == true
             ? 0
             : DateTime.parse('${range['fullTo']}')
@@ -618,8 +619,8 @@ extension _BudgetReportPageSections on _HomeState {
         reportHeading(
             tr('الإيرادات مقابل المصروفات', 'Income versus expenses')),
         DisplayText(
-            income != null && income > 0
-                ? '${tr('المصروفات =', 'Expenses =')} ${(n(expense) / income * 100).round()}% ${tr('من الإيرادات', 'of income')}'
+            earned != null && earned > 0
+                ? '${tr('المصروفات =', 'Expenses =')} ${(n(expense) / earned * 100).round()}% ${tr('من الإيرادات', 'of income')}'
                 : '—',
             style: TextStyle(
                 fontSize: 11,
@@ -628,7 +629,7 @@ extension _BudgetReportPageSections on _HomeState {
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
-              flex: max(1, n(income).round()),
+              flex: max(1, n(earned).round()),
               child: Container(
                   height: 8,
                   decoration: BoxDecoration(
@@ -647,12 +648,12 @@ extension _BudgetReportPageSections on _HomeState {
         const SizedBox(height: 6),
         Row(children: [
           DisplayText(
-              '${tr('إيرادات', 'Income')} ${n(income) + n(expense) > 0 ? (n(income) / (n(income) + n(expense)) * 100).round() : 0}%',
+              '${tr('إيرادات', 'Income')} ${n(earned) + n(expense) > 0 ? (n(earned) / (n(earned) + n(expense)) * 100).round() : 0}%',
               style: TextStyle(
                   fontSize: 11, color: ReferencePalette.of(context).income)),
           const Spacer(),
           DisplayText(
-              '${tr('مصروفات', 'Expenses')} ${n(income) + n(expense) > 0 ? (n(expense) / (n(income) + n(expense)) * 100).round() : 0}%',
+              '${tr('مصروفات', 'Expenses')} ${n(earned) + n(expense) > 0 ? (n(expense) / (n(earned) + n(expense)) * 100).round() : 0}%',
               style: TextStyle(
                   fontSize: 11, color: ReferencePalette.of(context).expense))
         ])
