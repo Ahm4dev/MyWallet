@@ -495,8 +495,8 @@
     {
       "ex": 1,
       "dm": 0,
-      "plan": 25500,
-      "spent": 3000,
+      "plan": 35500,
+      "spent": 13000,
       "remaining": 22500,
       "items": [
         {
@@ -508,8 +508,8 @@
         },
         {
           "id": "b2",
-          "plan": 10000,
-          "spent": 0,
+          "plan": 20000,
+          "spent": 10000,
           "remaining": 10000,
           "prepaid": 10000
         }
@@ -518,8 +518,8 @@
     {
       "ex": 1,
       "dm": 1,
-      "plan": 25500,
-      "spent": 3000,
+      "plan": 35500,
+      "spent": 13000,
       "remaining": 21500,
       "items": [
         {
@@ -531,8 +531,8 @@
         },
         {
           "id": "b2",
-          "plan": 10000,
-          "spent": 0,
+          "plan": 20000,
+          "spent": 10000,
           "remaining": 10000,
           "prepaid": 10000
         }

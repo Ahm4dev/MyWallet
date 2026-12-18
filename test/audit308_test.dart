@@ -195,7 +195,7 @@ void main() {
     h.month = '2026-12';
     h.budgetTransactions('أخرى');
     await t.pumpAndSettle();
-    expect(h.txOptions['excludePrepaid'], true);
+    expect(h.txOptions['excludePrepaid'], isNull);
     expect(h.txOptions['from'], '2026-12-01');
     expect(h.txOptions['to'], '2026-12-31');
     expect(h.txOptions['archived'], true);

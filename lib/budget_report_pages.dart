@@ -371,8 +371,8 @@ extension _BudgetReportPageSections on _HomeState {
                 title: DisplayText(tr(
                     'استبعاد البنود المدفوعة مقدمًا', 'Exclude prepaid items')),
                 subtitle: DisplayText(tr(
-                    'يُستبعد نصيب الشهر من المصروف المقدم، بما يشمل الأقساط التي لم يحن موعدها.',
-                    'Excludes this month’s share, including installments not yet due.')),
+                    'يظهر قسط المصروف المقدم منفصلًا عن المخطط حتى تاريخ استحقاقه، وعند استحقاقه يُضاف إلى الفعلي والمخطط.',
+                    'A prepaid installment shows apart from the plan until it is due; once due it joins the actual and the plan.')),
                 value: w.s['bc']?['ex'] == 1,
                 onChanged: (v) =>
                     change(() => w.s['bc'] = {...?w.s['bc'], 'ex': v ? 1 : 0})),

@@ -501,43 +501,48 @@ class Wallet {
             .where((a) => a['type'] == 'pre')
             .map((a) => a['id'])
             .toSet();
-    double spent = 0, excluded = 0, todaySpent = 0, prePlan = 0;
+    // With "exclude prepaid" on, the month's prepaid share is split by due
+    // date: an installment not yet due is reserved apart (it lowers the plan
+    // and shows as "prepaid"); once due it is an ordinary expense of the
+    // item (it counts in the actual and the plan returns to cover it). The
+    // remaining is the same either way: budget - prepaid share - other spending.
+    double spent = 0, duePre = 0, pending = 0, todaySpent = 0, todayOther = 0;
     bool spendMissing = false, preMissing = false;
     final seen = <String>{};
+    final cutoff = past ? '$m-31' : today;
     for (final t in txView) {
       if (t['type'] != 'out' ||
           adj(t) ||
           t['cat'] != b['cat'] ||
           !'${t['date']}'.startsWith(m)) continue;
       final isPre = t['amortId'] != null || pre.contains(t['acc']);
+      if (isPre && ex && t['amortId'] != null) {
+        seen.add('${t['amortId']}:${t['amortIndex']}');
+      }
+      final due = '${t['date']}'.compareTo(cutoff) <= 0;
+      if (!due && !(isPre && ex)) continue;
       double? v;
       try {
         v = txBase(t);
       } catch (_) {}
-      if (isPre && ex) {
-        if (v == null) {
-          preMissing = true;
-        } else {
-          prePlan += v;
-        }
-        if (t['amortId'] != null) {
-          seen.add('${t['amortId']}:${t['amortIndex']}');
-        }
-      }
-      if ('${t['date']}'.compareTo(past ? '$m-31' : today) > 0) continue;
-      if (isPre && ex) {
-        if (v == null) {
-          preMissing = true;
-        } else {
-          excluded += v;
-        }
-        continue;
-      }
       if (v == null) {
-        spendMissing = true;
+        if (isPre && ex) {
+          preMissing = true;
+        } else {
+          spendMissing = true;
+        }
         continue;
       }
-      spent += v;
+      if (!due) {
+        pending += v;
+        continue;
+      }
+      if (isPre && ex) {
+        duePre += v;
+      } else {
+        spent += v;
+        if (t['date'] == today) todayOther += v;
+      }
       if (t['date'] == today) todaySpent += v;
     }
     if (ex) {
@@ -548,9 +553,11 @@ class Wallet {
           for (var i = 0; i < n(p['months']); i++) {
             if ((p['skip'] as List? ?? []).contains(i) ||
                 seen.contains('${p['id']}:$i')) continue;
+            // Not posted yet: still reserved, also when its posting is late
+            // (a funding shortage keeps it unconsumed).
             if (planDate(p, i).startsWith(m)) {
               try {
-                prePlan += toBase(planAmount(p, i, a), a['cur']);
+                pending += toBase(planAmount(p, i, a), a['cur']);
               } catch (_) {
                 preMissing = true;
               }
@@ -565,17 +572,26 @@ class Wallet {
       full = moneyRound(
           toBase(n(b['amt']) * (daily ? days : 1), b['cur'] ?? base), base);
     } catch (_) {}
+    final waiting = moneyRound(pending, base),
+        consumed = moneyRound(duePre, base),
+        reserved = full == null ? waiting : min(waiting, full);
+    // The budget left for spending other than the prepaid share.
+    final free = full == null || preMissing
+        ? null
+        : max(0.0, moneyRound(full - waiting - consumed, base));
     final plan = full == null || preMissing
             ? null
-            : max(0.0, moneyRound(full - moneyRound(prePlan, base), base)),
-        actual = spendMissing ? null : moneyRound(spent, base),
+            : max(0.0, moneyRound(full - waiting, base)),
+        actual = spendMissing || preMissing
+            ? null
+            : moneyRound(spent + duePre, base),
         std = plan == null || actual == null
             ? null
             : moneyRound(plan - actual, base);
     final remain = dm && daily && !past
-        ? plan == null || spendMissing
+        ? free == null || spendMissing
             ? null
-            : moneyRound(plan / days * left - todaySpent, base)
+            : moneyRound(free / days * left - todayOther, base)
         : std;
     final pct = plan != null && plan > 0 && actual != null
             ? actual / plan * 100
@@ -587,7 +603,7 @@ class Wallet {
                 : past
                     ? plan
                     : current
-                        ? moneyRound(plan * elapsed / days, base)
+                        ? moneyRound(free! * elapsed / days + consumed, base)
                         : 0.0;
     final difference = pace == null || actual == null
             ? null
@@ -601,7 +617,10 @@ class Wallet {
                     : fixed
                         ? (plan == null ? null : max(plan, actual))
                         : elapsed > 0
-                            ? moneyRound(actual / elapsed * days, base)
+                            // Prepaid installments are one-off: only the
+                            // other spending is projected over the month.
+                            ? moneyRound(
+                                spent / elapsed * days + duePre, base)
                             : null;
     var status = 'ok';
     if (std != null && std < 0) {
@@ -620,12 +639,10 @@ class Wallet {
       'plan': plan,
       'spent': actual,
       'remaining': remain,
-      'prepaid': preMissing ? null : moneyRound(excluded, base),
-      'exPlan': preMissing
-          ? null
-          : full == null
-              ? moneyRound(prePlan, base)
-              : min(moneyRound(prePlan, base), full),
+      // Prepaid installments already due (counted in the actual).
+      'prepaid': preMissing ? null : consumed,
+      // Prepaid installments not yet due (reserved outside the plan).
+      'exPlan': preMissing ? null : reserved,
       'days': days,
       'left': left,
       'elapsed': elapsed,
@@ -638,7 +655,8 @@ class Wallet {
       'daily': daily,
       'status': status,
       'fxMissing': plan == null || actual == null,
-      'todaySpent': spendMissing ? null : moneyRound(todaySpent, base)
+      'todaySpent':
+          spendMissing || preMissing ? null : moneyRound(todaySpent, base)
     };
   }
 

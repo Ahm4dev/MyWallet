@@ -3866,8 +3866,9 @@ class _HomeState extends State<WalletHome> {
           'cat': category,
           'regular': 1,
           'future': false,
-          'archived': true,
-          'excludePrepaid': w.s['bc']?['ex'] == 1 || w.s['bc']?['ex'] == true
+          // Prepaid installments that are due count in the item's actual,
+          // so its transactions list shows them too.
+          'archived': true
         };
       });
 
