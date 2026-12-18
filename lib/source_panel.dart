@@ -1,5 +1,5 @@
 import 'zero_display.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'engine.dart';
 import 'market_data.dart';
 import 'reference_ui.dart';
@@ -70,8 +70,13 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
           color: c.panel,
           border: Border.all(color: border ?? c.border),
           borderRadius: BorderRadius.circular(14)),
-      child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch, children: children));
+      // Expansion tiles inside paint their ink on the panel, not under it.
+      child: Material(
+          type: MaterialType.transparency,
+          textStyle: DefaultTextStyle.of(context).style,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children)));
   Widget choice(String key, String name, String detail, bool selected,
           VoidCallback onTap, {double minHeight = 66, bool interval = false}) =>
       Semantics(

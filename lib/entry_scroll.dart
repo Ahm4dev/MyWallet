@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One live drag distance, measured until the pointer is released. Reversing
 /// direction consumes that distance before scrolling the entry content again.

@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'engine.dart';
 import 'reference_palette.dart';
 import 'reference_ui.dart';
@@ -72,7 +72,7 @@ InputDecoration entryDecoration(BuildContext c,
   return InputDecoration(
       hintText: hint,
       hintStyle: TextStyle(
-          color: p.muted.withOpacity(.55),
+          color: p.muted.withValues(alpha: .55),
           fontSize: 13,
           fontWeight: FontWeight.w400),
       filled: true,
@@ -116,7 +116,7 @@ class EntryAmountBox extends StatelessWidget {
             color: p.panel,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-                color: tint == null ? p.border : tint!.withOpacity(.18),
+                color: tint == null ? p.border : tint!.withValues(alpha: .18),
                 width: 2)),
         child: LayoutBuilder(builder: (context, box) {
           final side = box.maxWidth < 180 ? 24.0 : 32.0;

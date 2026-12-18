@@ -426,7 +426,7 @@ extension _BudgetReportPageSections on _HomeState {
                               minHeight: 6,
                               color: row[0] == tr('الحالية', 'Current')
                                   ? color
-                                  : color.withOpacity(.5),
+                                  : color.withValues(alpha: .5),
                               backgroundColor: ReferenceStyle.panel(context)))),
                   const SizedBox(width: 8),
                   DisplayText(reportNumber(row[1]),
@@ -945,7 +945,7 @@ extension _BudgetReportPageSections on _HomeState {
                                                       ReferencePalette
                                                               .of(context)
                                                           .primary
-                                                          .withOpacity(
+                                                          .withValues(alpha: 
                                                               value ==
                                                                       maxValue
                                                                   ? 1

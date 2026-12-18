@@ -98,7 +98,7 @@ extension _HomePageSections on _HomeState {
                           style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white.withOpacity(.9)))),
+                              color: Colors.white.withValues(alpha: .9)))),
                   const SizedBox(width: 8),
                   Material(
                       key: const ValueKey('transaction-current-month'),
@@ -193,7 +193,7 @@ extension _HomePageSections on _HomeState {
                               style: TextStyle(
                                   fontSize: 11.5,
                                   color: selected
-                                      ? Colors.white.withOpacity(.85)
+                                      ? Colors.white.withValues(alpha: .85)
                                       : c.muted))
                         ]))));
           }
@@ -262,7 +262,7 @@ extension _HomePageSections on _HomeState {
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 7),
             decoration: BoxDecoration(
                 color: hero
-                    ? Colors.white.withOpacity(.14)
+                    ? Colors.white.withValues(alpha: .14)
                     : tinted
                         ? colors.primarySoft
                         : colors.panel,
@@ -276,7 +276,7 @@ extension _HomePageSections on _HomeState {
                         fontWeight: labelWeight ?? FontWeight.w600,
                         height: 1.55,
                         color: hero
-                            ? Colors.white.withOpacity(.85)
+                            ? Colors.white.withValues(alpha: .85)
                             : labelColor ?? colors.muted)),
               ReferenceMoneyText(value,
                   textAlign: TextAlign.center,
@@ -338,7 +338,7 @@ extension _HomePageSections on _HomeState {
           padding: const EdgeInsets.only(top: 8),
           decoration: BoxDecoration(
               border: Border(
-                  top: BorderSide(color: Colors.white.withOpacity(.19)))),
+                  top: BorderSide(color: Colors.white.withValues(alpha: .19)))),
           key: label == tr('المبالغ المجنبة للادخار', 'Reserved savings')
               ? const ValueKey('home-hero-reserve-divider')
               : null,
@@ -378,7 +378,7 @@ extension _HomePageSections on _HomeState {
                                 'Cash and bank accounts'),
                             style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.white.withOpacity(.85)))),
+                                color: Colors.white.withValues(alpha: .85)))),
                     SizedBox(
                         width: 44,
                         height: 44,
@@ -393,7 +393,7 @@ extension _HomePageSections on _HomeState {
                   ])),
                   DisplayText(monthLabel(cm),
                       style: TextStyle(
-                          fontSize: 12, color: Colors.white.withOpacity(.85)))
+                          fontSize: 12, color: Colors.white.withValues(alpha: .85)))
                 ])),
             Padding(
                 padding: EdgeInsets.only(
@@ -422,7 +422,7 @@ extension _HomePageSections on _HomeState {
                             minHeight: 4,
                             radius: 3,
                             fillRadius: 3,
-                            backgroundColor: Colors.white.withOpacity(.2),
+                            backgroundColor: Colors.white.withValues(alpha: .2),
                             color: mode == 'bud' && progress > 1
                                 ? const Color(0xfff87171)
                                 : mode == 'bud' && progress >= .8
@@ -445,7 +445,7 @@ extension _HomePageSections on _HomeState {
                                                     'home-budget-day-marker'),
                                                 width: 2,
                                                 color: Colors.white
-                                                    .withOpacity(.95)))
+                                                    .withValues(alpha: .95)))
                                       ]))),
                       ]))),
             Row(children: [
@@ -459,14 +459,14 @@ extension _HomePageSections on _HomeState {
                         padding: const EdgeInsets.symmetric(
                             vertical: 8, horizontal: 6),
                         decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(.14),
+                            color: Colors.white.withValues(alpha: .14),
                             borderRadius: BorderRadius.circular(12)),
                         child: Column(children: [
                           DisplayText(pair[0] as String,
                               style: TextStyle(
                                   fontSize: 11,
                                   height: 1.55,
-                                  color: Colors.white.withOpacity(.85))),
+                                  color: Colors.white.withValues(alpha: .85))),
                           ReferenceMoneyText(visible(pair[1]),
                               style: const TextStyle(
                                   fontSize: 12.5,

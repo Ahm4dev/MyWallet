@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'reference_palette.dart';
 
@@ -107,7 +107,7 @@ class AppNoticeHost extends StatelessWidget {
                                         key: const ValueKey('app-top-notice'),
                                         color: c.surface,
                                         elevation: 6,
-                                        shadowColor: c.text.withOpacity(.15),
+                                        shadowColor: c.text.withValues(alpha: .15),
                                         borderRadius: BorderRadius.circular(12),
                                         child: Container(
                                             decoration: BoxDecoration(

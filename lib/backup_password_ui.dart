@@ -1,5 +1,5 @@
 import 'dart:typed_data';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'backup_crypto.dart';
 
 /// Dialog that asks for a backup password. With [create] it asks twice and

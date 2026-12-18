@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Display-only substitution. Stored amounts, editable text and keypad keys are
 /// never rewritten. Digit boundaries protect 100, 0.01, dates and clock times.

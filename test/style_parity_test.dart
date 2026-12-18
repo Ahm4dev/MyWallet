@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mywallet_flutter/engine.dart';
@@ -19,7 +19,7 @@ void main() {
       final palette = ReferencePalette(parts[0], parts[1] == 'dark');
       for (final value in (entry.value as Map).entries) {
         if ('${value.value}'.isEmpty) continue;
-        expect(palette.color('${value.key}').value,
+        expect(palette.color('${value.key}').toARGB32(),
             int.parse('ff${value.value.toString().substring(1)}', radix: 16),
             reason: '${entry.key}: ${value.key}');
       }

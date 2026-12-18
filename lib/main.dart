@@ -6,9 +6,8 @@ import 'dart:io';
 import 'dart:math';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:file_picker/file_picker.dart';
 import 'package:local_auth/local_auth.dart';
@@ -134,7 +133,7 @@ class _HomeState extends State<WalletHome> {
           switchOutCurve: Curves.easeInCubic,
           transitionBuilder: (child, animation) => SizeTransition(
               sizeFactor: animation,
-              axisAlignment: -1,
+              alignment: const AlignmentDirectional(-1, -1),
               child: FadeTransition(
                   opacity: CurvedAnimation(
                       parent: animation,
@@ -366,7 +365,7 @@ class _HomeState extends State<WalletHome> {
                           style: TextStyle(
                               fontSize: labelSize ?? (hero ? 12 : 14),
                               color: hero
-                                  ? Colors.white.withOpacity(.85)
+                                  ? Colors.white.withValues(alpha: .85)
                                   : labelColor))),
                   Flexible(
                       fit: valueOnLeft ? FlexFit.tight : FlexFit.loose,
@@ -1270,7 +1269,7 @@ class _HomeState extends State<WalletHome> {
                                                         style: TextStyle(fontSize: entryIsAmount(k) && f['secret'] != true ? 26 : 14, height: 1.4, fontWeight: entryIsAmount(k) && f['secret'] != true ? FontWeight.w800 : FontWeight.w400),
                                                         textAlign: f['number'] == true ? TextAlign.center : TextAlign.start,
                                                         textDirection: f['number'] == true ? TextDirection.ltr : null,
-                                                        decoration: entryIsAmount(k) && f['secret'] != true ? InputDecoration(isDense: true, isCollapsed: true, hintText: '-', hintStyle: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: sc.muted.withOpacity(.45)), border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false, contentPadding: EdgeInsets.zero, constraints: BoxConstraints(minHeight: EntryMetrics(ctx).field)) : entryDecoration(ctx));
+                                                        decoration: entryIsAmount(k) && f['secret'] != true ? InputDecoration(isDense: true, isCollapsed: true, hintText: '-', hintStyle: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: sc.muted.withValues(alpha: .45)), border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false, contentPadding: EdgeInsets.zero, constraints: BoxConstraints(minHeight: EntryMetrics(ctx).field)) : entryDecoration(ctx));
                                                   }
                                                   if (field is TextField &&
                                                       f['multiline'] != true)
@@ -1843,11 +1842,11 @@ class _HomeState extends State<WalletHome> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 12, color: Colors.white.withOpacity(.85)))),
+                    fontSize: 12, color: Colors.white.withValues(alpha: .85)))),
         if (trailing != null)
           DisplayText(trailing,
               style: TextStyle(
-                  fontSize: 12, color: Colors.white.withOpacity(.85))),
+                  fontSize: 12, color: Colors.white.withValues(alpha: .85))),
         if (action != null) action
       ]));
 
@@ -1861,9 +1860,9 @@ class _HomeState extends State<WalletHome> {
   /// reports pages; tapping it opens [pickRecentMonth].
   Widget heroMonthChip({String? label}) => Material(
       key: const Key('hero-month-chip'),
-      color: Colors.white.withOpacity(.18),
+      color: Colors.white.withValues(alpha: .18),
       shape: StadiumBorder(
-          side: BorderSide(color: Colors.white.withOpacity(.28))),
+          side: BorderSide(color: Colors.white.withValues(alpha: .28))),
       child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: pickRecentMonth,
@@ -1916,7 +1915,7 @@ class _HomeState extends State<WalletHome> {
                   padding:
                       const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                   decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(.14),
+                      color: Colors.white.withValues(alpha: .14),
                       borderRadius: BorderRadius.circular(12)),
                   child: Column(children: [
                     DisplayText(tiles[i][0],
@@ -1926,7 +1925,7 @@ class _HomeState extends State<WalletHome> {
                         style: TextStyle(
                             fontSize: 11,
                             height: 1.55,
-                            color: Colors.white.withOpacity(.85))),
+                            color: Colors.white.withValues(alpha: .85))),
                     ReferenceMoneyText(tiles[i][1],
                         style: const TextStyle(
                             fontSize: 12.5,
@@ -1942,7 +1941,7 @@ class _HomeState extends State<WalletHome> {
           padding: const EdgeInsets.only(top: 8),
           decoration: BoxDecoration(
               border: Border(
-                  top: BorderSide(color: Colors.white.withOpacity(.19)))),
+                  top: BorderSide(color: Colors.white.withValues(alpha: .19)))),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1961,7 +1960,7 @@ class _HomeState extends State<WalletHome> {
                   DisplayText(note,
                       style: TextStyle(
                           fontSize: 10.5,
-                          color: Colors.white.withOpacity(.7)))
+                          color: Colors.white.withValues(alpha: .7)))
               ]));
 
   Widget heroProgress(double value, Color color, {Key? key}) => Padding(
@@ -1972,7 +1971,7 @@ class _HomeState extends State<WalletHome> {
           minHeight: 4,
           radius: 3,
           fillRadius: 3,
-          backgroundColor: Colors.white.withOpacity(.2),
+          backgroundColor: Colors.white.withValues(alpha: .2),
           color: color));
 
   String money(dynamic value, [String? cur]) => value is num && value.isFinite
@@ -2356,7 +2355,7 @@ class _HomeState extends State<WalletHome> {
                           colors: [
                             ReferencePalette.of(context)
                                 .goldSoft
-                                .withOpacity(.85),
+                                .withValues(alpha: .85),
                             ReferenceStyle.panel(context)
                           ]),
                       border: Border.all(color: ReferenceStyle.line(context)),
@@ -3073,7 +3072,7 @@ class _HomeState extends State<WalletHome> {
       padding: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(
           border:
-              Border(bottom: BorderSide(color: Colors.white.withOpacity(.19)))),
+              Border(bottom: BorderSide(color: Colors.white.withValues(alpha: .19)))),
       child: Row(children: [
         Expanded(
             child: DisplayText(label,
@@ -3117,7 +3116,7 @@ class _HomeState extends State<WalletHome> {
                   fontWeight: FontWeight.w500,
                   color: ReferencePalette.of(context)
                       .textSecondary
-                      .withOpacity(.8),
+                      .withValues(alpha: .8),
                   height: 1.55))
       ]);
 
@@ -4738,17 +4737,19 @@ class _HomeState extends State<WalletHome> {
   Future<void> importData() async {
     try {
       widget.app.allowExternalFlow();
-      final f = await FilePicker.platform.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['json', 'xlsx'],
-          withData: true);
-      if (f == null) return;
-      final selected = f.files.single;
-      if (selected.size > maxImportBytes) {
+      final picked = await FilePicker.pickFiles(
+          type: FileType.custom, allowedExtensions: ['json', 'xlsx']);
+      if (picked.isEmpty) return;
+      final selected = picked.single;
+      if ((await selected.length() ?? 0) > maxImportBytes) {
         throw const FormatException(
             'الملف أكبر من 25 ميجابايت / File is larger than 25 MB');
       }
-      var bytes = selected.bytes ?? await File(selected.path!).readAsBytes();
+      var bytes = await selected.readAsBytes();
+      if (bytes.length > maxImportBytes) {
+        throw const FormatException(
+            'الملف أكبر من 25 ميجابايت / File is larger than 25 MB');
+      }
       final ext = '${selected.extension}'.toLowerCase();
       if (ext == 'json' && isEncryptedBackup(bytes)) {
         if (!mounted) return;

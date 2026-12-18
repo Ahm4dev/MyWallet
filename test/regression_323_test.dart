@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mywallet_flutter/number_pad.dart';
 import 'package:mywallet_flutter/reference_forms.dart';
@@ -61,7 +61,7 @@ void main() {
     expect(label.softWrap, isFalse);
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.decoration!.hintStyle!.fontWeight, FontWeight.w400);
-    expect(field.decoration!.hintStyle!.color!.opacity, lessThan(.6));
+    expect(field.decoration!.hintStyle!.color!.a, lessThan(.6));
     expect(tester.takeException(), isNull);
   });
 }

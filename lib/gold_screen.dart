@@ -2,7 +2,7 @@ import 'zero_display.dart';
 import 'scrolling_page.dart';
 import 'dart:math' as math;
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'app_notice.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
@@ -387,7 +387,7 @@ class _GoldScreenState extends State<GoldScreen> {
                   color: change == null
                       ? colors.panel
                       : (change >= 0 ? colors.income : colors.expense)
-                          .withOpacity(.12),
+                          .withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(99)),
               child: DisplayText(pct(change, decimals: 1),
                   textDirection: TextDirection.ltr,
@@ -479,7 +479,7 @@ class _GoldScreenState extends State<GoldScreen> {
                                           : n(row['v']) >= 0
                                               ? colors.income
                                               : colors.expense)
-                                      .withOpacity(row['v'] == null
+                                      .withValues(alpha: row['v'] == null
                                           ? .2
                                           : math.min(.8,
                                               .18 + n(row['v']).abs() / 12)),
@@ -616,7 +616,7 @@ class _GoldScreenState extends State<GoldScreen> {
                                 child: Container(
                                     height: 6,
                                     decoration: BoxDecoration(
-                                        color: colors.income.withOpacity(.55),
+                                        color: colors.income.withValues(alpha: .55),
                                         borderRadius:
                                             BorderRadius.circular(99)))),
                             const SizedBox(width: 3),
@@ -630,7 +630,7 @@ class _GoldScreenState extends State<GoldScreen> {
                                 child: Container(
                                     height: 6,
                                     decoration: BoxDecoration(
-                                        color: colors.expense.withOpacity(.55),
+                                        color: colors.expense.withValues(alpha: .55),
                                         borderRadius:
                                             BorderRadius.circular(99))))
                           ]),
@@ -729,7 +729,7 @@ class _GoldScreenState extends State<GoldScreen> {
                       child: ReferenceProgress(
                           value: f,
                           minHeight: 8,
-                          color: c.gold.withOpacity(.45),
+                          color: c.gold.withValues(alpha: .45),
                           backgroundColor: c.panel)),
                   Positioned(
                       top: -3,
@@ -1662,8 +1662,8 @@ class _GoldChartPainter extends CustomPainter {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  priceColor.withOpacity(.22),
-                  priceColor.withOpacity(0)
+                  priceColor.withValues(alpha: .22),
+                  priceColor.withValues(alpha: 0)
                 ]).createShader(const Rect.fromLTWH(6, 14, 304, 170)));
       final history = input.history.length >= input.bars.length
           ? input.history
@@ -1686,7 +1686,7 @@ class _GoldChartPainter extends CustomPainter {
         final value = level[0] as double?;
         if (value == null) continue;
         final y = g.y(value);
-        line(6, y, 310, y, (level[1] as Color).withOpacity(.9));
+        line(6, y, 310, y, (level[1] as Color).withValues(alpha: .9));
         text('${input.format(value)} ${level[2]}', 8, y - 3,
             color: level[1] as Color);
       }
@@ -1714,7 +1714,7 @@ class _GoldChartPainter extends CustomPainter {
               ...input.fan.reversed.map((f) => n(f[bounds[0]]))
             ];
         c.drawPath(path(times, vals)..close(),
-            Paint()..color = colors.gold.withOpacity(bounds[2] as double));
+            Paint()..color = colors.gold.withValues(alpha: bounds[2] as double));
       }
       line(g.x(at), 14, g.x(at), 184, colors.muted, dash: [3, 3]);
       stroke(path(g.times, g.values), colors.info);
@@ -1727,7 +1727,7 @@ class _GoldChartPainter extends CustomPainter {
           math.min(g.futureTimes.length - 1, (input.horizon ?? 21) - 1);
       if (index >= 0)
         line(g.x(g.futureTimes[index]), 14, g.x(g.futureTimes[index]), 184,
-            colors.gold.withOpacity(.55));
+            colors.gold.withValues(alpha: .55));
     }
     final datePattern =
         (g.last - g.first) < 100 * 86400000 ? 'd MMM' : 'MMM yy';

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Resolved directly from the reference CSS at the mobile viewport.
 class ReferencePalette extends ThemeExtension<ReferencePalette> {

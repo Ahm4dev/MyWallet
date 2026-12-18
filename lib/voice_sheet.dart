@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'engine.dart';
@@ -83,10 +83,10 @@ class _VoiceSheetState extends State<VoiceSheet> {
       }
       setState(() => listening = true);
       await speech.listen(
-          localeId: '${prefs['lang'] ?? (en ? 'en-US' : 'ar-EG')}',
-          listenFor: const Duration(seconds: 50),
-          pauseFor: const Duration(seconds: 3),
           listenOptions: SpeechListenOptions(
+              localeId: '${prefs['lang'] ?? (en ? 'en-US' : 'ar-EG')}',
+              listenFor: const Duration(seconds: 50),
+              pauseFor: const Duration(seconds: 3),
               partialResults: true,
               cancelOnError: true,
               onDevice: prefs['mode'] == 'offline' ||

@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'dart:ui' show PlatformDispatcher;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'engine.dart';
 import 'currency_display.dart';
 import 'original_metadata.dart';

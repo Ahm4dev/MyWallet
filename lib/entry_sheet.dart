@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'entry_scroll.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'app_notice.dart';
 import 'engine.dart';
 import 'entry_rules.dart';
@@ -205,7 +205,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
                           hintStyle: TextStyle(
                               fontSize: size,
                               fontWeight: FontWeight.w800,
-                              color: colors.muted.withOpacity(.45)),
+                              color: colors.muted.withValues(alpha: .45)),
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
                           focusedBorder: InputBorder.none,

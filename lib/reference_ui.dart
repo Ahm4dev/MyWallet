@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'engine.dart';
@@ -39,7 +39,7 @@ class ReferenceIcon extends StatelessWidget {
         OriginalData.values['icons']['plus'];
     final tint = color ?? IconTheme.of(c).color ?? ReferencePalette.of(c).text;
     return SvgPicture.string(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${'#${(tint.value & 0xffffff).toRadixString(16).padLeft(6, '0')}'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="$data"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${'#${(tint.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="$data"/></svg>',
         width: size,
         height: size);
   }
@@ -101,14 +101,21 @@ class ReferenceCard extends StatelessWidget {
                       blurRadius: 2,
                       offset: Offset(0, 1))
                 ]),
-      child: hero
-          ? ReferenceHeroScope(
-              child: DefaultTextStyle.merge(
-                  style: const TextStyle(color: Colors.white),
-                  child: IconTheme(
-                      data: const IconThemeData(color: Colors.white, size: 21),
-                      child: child)))
-          : child);
+      // Its own transparent Material: list tiles and ink splashes inside
+      // paint on the card instead of under its background. It keeps the
+      // inherited text style (Material would otherwise reset it).
+      child: Material(
+          type: MaterialType.transparency,
+          textStyle: DefaultTextStyle.of(c).style,
+          child: hero
+              ? ReferenceHeroScope(
+                  child: DefaultTextStyle.merge(
+                      style: const TextStyle(color: Colors.white),
+                      child: IconTheme(
+                          data: const IconThemeData(
+                              color: Colors.white, size: 21),
+                          child: child)))
+              : child));
 }
 
 class ReferenceButton extends StatelessWidget {
@@ -193,7 +200,7 @@ class ReferenceSegments extends StatelessWidget {
                                       ? [
                                           BoxShadow(
                                               color: Colors.black
-                                                  .withOpacity(.025),
+                                                  .withValues(alpha: .025),
                                               blurRadius: 3)
                                         ]
                                       : null),
@@ -439,8 +446,7 @@ class ReferenceAccountIcon extends StatelessWidget {
     final currency = currencyIconAliases[glyph],
         luminance = custom == null
             ? 0.0
-            : (.299 * custom.red + .587 * custom.green + .114 * custom.blue) /
-                255,
+            : (.299 * custom.r + .587 * custom.g + .114 * custom.b),
         textColor = luminance > .62 ? const Color(0xff111827) : Colors.white;
     if (currency != null)
       return SizedBox(
@@ -809,7 +815,7 @@ class _FlowPainter extends CustomPainter {
           RRect.fromRectAndRadius(
               Rect.fromLTWH(38 + selected! * dx, 10, dx, 144),
               const Radius.circular(4)),
-          Paint()..color = colors.primary.withOpacity(.08));
+          Paint()..color = colors.primary.withValues(alpha: .08));
     }
     for (var side = 1; side >= 0; side--) {
       final color = side == 0 ? colors.income : colors.expense,
@@ -851,10 +857,10 @@ class _FlowPainter extends CustomPainter {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        color.withOpacity(.34),
-                        color.withOpacity(.02)
+                        color.withValues(alpha: .34),
+                        color.withValues(alpha: .02)
                       ]).createShader(const Rect.fromLTWH(38, 10, 294, 144)))
-                : (Paint()..color = color.withOpacity(.13)));
+                : (Paint()..color = color.withValues(alpha: .13)));
         canvas.drawPath(
             path,
             Paint()
@@ -878,7 +884,7 @@ class _FlowPainter extends CustomPainter {
     }
     if (cumulative && forecast.isNotEmpty && futureStart >= 0) {
       final paint = Paint()
-        ..color = colors.expense.withOpacity(.75)
+        ..color = colors.expense.withValues(alpha: .75)
         ..strokeWidth = 1.5
         ..style = PaintingStyle.stroke;
       for (var i = futureStart; i < daily.length; i++) {

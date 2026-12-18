@@ -578,8 +578,7 @@ extension ReferenceSecondaryPages on _HomeState {
                           !await a.authenticate(
                               localizedReason: tr('تفعيل فتح المحفظة بالبصمة',
                                   'Enable biometric unlock'),
-                              options: const AuthenticationOptions(
-                                  biometricOnly: true))) return;
+                              biometricOnly: true)) return;
                     }
                     await widget.app
                         .setSecurity({...widget.app.security, 'bio': v});
@@ -787,9 +786,8 @@ extension ReferenceSecondaryPages on _HomeState {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 buildDefaultDragHandles: false,
-                onReorder: (oldIndex, newIndex) => change(() {
+                onReorderItem: (oldIndex, newIndex) => change(() {
                       final next = rows(w.s['home']);
-                      if (newIndex > oldIndex) newIndex--;
                       next.insert(newIndex, next.removeAt(oldIndex));
                       w.s['home'] = next;
                     }, undo: false),
@@ -2079,8 +2077,7 @@ extension ReferenceSecondaryPages on _HomeState {
                 physics: const NeverScrollableScrollPhysics(),
                 buildDefaultDragHandles: false,
                 itemCount: categories.length,
-                onReorder: (oldIndex, newIndex) {
-                  if (newIndex > oldIndex) newIndex--;
+                onReorderItem: (oldIndex, newIndex) {
                   final value = categories.removeAt(oldIndex);
                   categories.insert(newIndex, value);
                   change(() {

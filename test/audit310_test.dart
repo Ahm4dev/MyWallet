@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mywallet_flutter/engine.dart';
 import 'package:mywallet_flutter/gold_engine.dart';
@@ -301,7 +301,7 @@ void main() {
             .where((p) =>
                 p.minHeight == 6 &&
                 (p.color == colors.expense ||
-                    p.color == colors.expense.withOpacity(.5)))
+                    p.color == colors.expense.withValues(alpha: .5)))
             .length,
         2);
     await t.scrollUntilVisible(

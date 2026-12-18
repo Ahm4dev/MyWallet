@@ -227,7 +227,7 @@ extension _TransactionsPageSections on _HomeState {
                     const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                 decoration: BoxDecoration(
                     gradient: LinearGradient(colors: [
-                      ReferencePalette.of(context).primarySoft.withOpacity(.65),
+                      ReferencePalette.of(context).primarySoft.withValues(alpha: .65),
                       ReferenceStyle.surface(context)
                     ]),
                     border: BorderDirectional(

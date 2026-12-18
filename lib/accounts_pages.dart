@@ -434,7 +434,7 @@ extension _AccountsPageSections on _HomeState {
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
               decoration: BoxDecoration(
                   gradient: LinearGradient(colors: [
-                    colors.primarySoft.withOpacity(.65),
+                    colors.primarySoft.withValues(alpha: .65),
                     colors.surface
                   ]),
                   borderRadius: BorderRadius.circular(12),

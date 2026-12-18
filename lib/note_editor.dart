@@ -1,6 +1,6 @@
 import 'zero_display.dart';
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'engine.dart';
 import 'reference_forms.dart';
 
@@ -82,7 +82,7 @@ class _NoteEditorState extends State<NoteEditor> {
   @override
   Widget build(BuildContext context) => PopScope(
       canPop: !writing,
-      onPopInvoked: (popped) {
+      onPopInvokedWithResult: (popped, _) {
         if (popped) flush();
       },
       child: SafeArea(

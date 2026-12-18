@@ -1,5 +1,5 @@
 import 'zero_display.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'engine.dart';
 import 'reference_ui.dart';
 import 'reference_palette.dart';
@@ -273,7 +273,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
               hintStyle: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w800,
-                  color: ReferencePalette.of(context).muted.withOpacity(.45)),
+                  color: ReferencePalette.of(context).muted.withValues(alpha: .45)),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -317,7 +317,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
           padding: const EdgeInsets.only(bottom: 10),
           child: DropdownButtonFormField<String>(
               isExpanded: true,
-              value: '${values[k]}',
+              initialValue: '${values[k]}',
               decoration: InputDecoration(labelText: '${f['label']}'),
               items: (f['options'] as Map)
                   .entries

@@ -1,34 +1,36 @@
 name: mywallet_flutter
 description: Native Flutter migration of MyWallet 2.6.138
 publish_to: none
-version: 3.0.63+463
+version: 3.0.64+464
 
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  intl: 0.19.0
-  flutter_svg: 2.0.10+1
-  path_provider: 2.1.4
-  file_picker: 8.1.4
-  share_plus: 10.1.2
-  crypto: 3.0.6
-  cryptography: 2.7.0
-  local_auth: 2.3.0
+  intl: 0.20.3
+  flutter_svg: 2.6.0
+  path_provider: 2.1.7
+  file_picker: 13.6.3
+  share_plus: 13.3.1
+  crypto: 3.0.8
+  cryptography: 2.9.0
+  local_auth: 3.0.4
   excel: 4.0.6
   archive: 3.6.1
-  xml: 6.5.0
-  speech_to_text: 7.0.0
-  flutter_local_notifications: 17.2.4
-  timezone: 0.9.4
+  xml: 6.6.1
+  speech_to_text: 7.5.0
+  flutter_local_notifications: 23.2.0
+  timezone: 0.11.2
+  material_ui: 1.14.0
 dev_dependencies:
-  local_auth_platform_interface: 1.0.10
+  local_auth_platform_interface: 1.1.0
   flutter_test:
     sdk: flutter
-  flutter_lints: 4.0.0
+  flutter_lints: 6.0.0
 flutter:
   uses-material-design: true
   assets:

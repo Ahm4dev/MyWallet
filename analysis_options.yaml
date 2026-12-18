@@ -4,6 +4,8 @@ analyzer:
   exclude:
     # Frozen copy of the 3.0.14 engine kept only for performance comparison.
     - test/baseline314/**
+    - build/**
+    - android/**
   errors:
     # Leaked subscriptions and sinks are errors, not hints.
     cancel_subscriptions: error

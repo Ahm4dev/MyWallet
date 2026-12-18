@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'support/test_paths.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,9 +60,9 @@ void main() {
                 dir == TextDirection.ltr ? x < 200 * f : x >= 200 * (1 - f);
             final offset = (5 * 200 + x) * 4;
             final expected = painted ? Colors.green : Colors.red;
-            expect(bytes[offset], expected.red);
-            expect(bytes[offset + 1], expected.green);
-            expect(bytes[offset + 2], expected.blue);
+            expect(bytes[offset], (expected.r * 255).round());
+            expect(bytes[offset + 1], (expected.g * 255).round());
+            expect(bytes[offset + 2], (expected.b * 255).round());
           }
           img.dispose();
         });
@@ -112,7 +112,7 @@ void main() {
         expect(size.height, 4);
         expect(bars[0].value, closeTo(item['fraction'], .00001));
         expect(bars[0].color, const Color(0xfffde68a));
-        expect(bars[0].backgroundColor, Colors.white.withOpacity(.2));
+        expect(bars[0].backgroundColor, Colors.white.withValues(alpha: .2));
         metrics.add({'width': size.width, 'height': size.height});
         continue;
       }
@@ -129,8 +129,8 @@ void main() {
         'width': size.width,
         'height': size.height,
         'value': bars[i].value,
-        'fill': bars[i].color?.value,
-        'track': bars[i].backgroundColor?.value
+        'fill': bars[i].color?.toARGB32(),
+        'track': bars[i].backgroundColor?.toARGB32()
       });
     }
     File('$inspectionDir/audit308/native-budget-meters.json')
@@ -302,8 +302,11 @@ void main() {
             'text': text,
             'font': style?.fontFamily,
             'size': render.textScaler.scale(style?.fontSize ?? 14),
-            'weight': style?.fontWeight?.index,
-            'color': style?.color?.value
+            // The weight's position in FontWeight.values (w100 = 0).
+            'weight': style?.fontWeight == null
+                ? null
+                : style!.fontWeight!.value ~/ 100 - 1,
+            'color': style?.color?.toARGB32()
           };
           metrics[jsonEncode(metric)] = metric;
         }

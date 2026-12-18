@@ -1,11 +1,14 @@
 import 'zero_display.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'engine.dart';
 import 'original_metadata.dart';
 import 'reference_ui.dart';
 import 'reference_palette.dart';
 import 'account_icon_data.dart';
+
+/// A colour channel (0–1) as an 8-bit value (0–255).
+int channel8(double v) => (v * 255).round().clamp(0, 255);
 
 String cleanAccountSymbol(String value) {
   if (value.startsWith('bank:'))
@@ -86,9 +89,9 @@ class _AccountAppearanceEditorState extends State<AccountAppearanceEditor> {
                           Expanded(
                               child: Slider(
                                   value: [
-                                    value.red,
-                                    value.green,
-                                    value.blue
+                                    channel8(value.r),
+                                    channel8(value.g),
+                                    channel8(value.b)
                                   ][channel]
                                       .toDouble(),
                                   min: 0,
@@ -97,13 +100,15 @@ class _AccountAppearanceEditorState extends State<AccountAppearanceEditor> {
                                   onChanged: (v) => update(() => value =
                                       Color.fromARGB(
                                           255,
-                                          channel == 0 ? v.round() : value.red,
+                                          channel == 0
+                                              ? v.round()
+                                              : channel8(value.r),
                                           channel == 1
                                               ? v.round()
-                                              : value.green,
+                                              : channel8(value.g),
                                           channel == 2
                                               ? v.round()
-                                              : value.blue))))
+                                              : channel8(value.b)))))
                         ])
                     ]),
                     actions: [
@@ -116,7 +121,7 @@ class _AccountAppearanceEditorState extends State<AccountAppearanceEditor> {
                     ])));
     if (result != null && mounted)
       setState(() => color.text =
-          '#${(result.value & 0xffffff).toRadixString(16).padLeft(6, '0')}');
+          '#${(result.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}');
   }
 
   @override

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -17,7 +16,7 @@ import 'entry_rules.dart';
 import 'backup_crypto.dart';
 
 /// Single source for the version shown in the app and written to backups.
-const appVersion = '3.0.63';
+const appVersion = '3.0.64';
 
 /// Logs an error that is intentionally not shown to the user.
 void logQuiet(String where, Object error) {
@@ -482,7 +481,8 @@ Future<bool> exportJson(Wallet w, {Data? backupKey}) async {
   final f = File('${d.path}/wallet-$today.json');
   await f.writeAsBytes(await walletBackupBytes(w, backupKey), flush: true);
   final result =
-      await Share.shareXFiles([XFile(f.path)], subject: 'MyWallet backup');
+      await SharePlus.instance.share(
+          ShareParams(files: [XFile(f.path)], subject: 'MyWallet backup'));
   return result.status == ShareResultStatus.success;
 }
 
@@ -491,7 +491,8 @@ Future<bool> exportExcel(Wallet w) async {
   final d = await getTemporaryDirectory(),
       f = File('${d.path}/MyWallet_$today.xlsx');
   await f.writeAsBytes(WalletExcel.encode(w), flush: true);
-  final result = await Share.shareXFiles([XFile(f.path)]);
+  final result =
+      await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
   return result.status == ShareResultStatus.success;
 }
 
@@ -520,8 +521,9 @@ class Reminders {
   static const maxScheduled = 400;
   static Future<void> init() async {
     tzdata.initializeTimeZones();
-    await plugin.initialize(const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+    await plugin.initialize(
+        settings: const InitializationSettings(
+            android: AndroidInitializationSettings('@mipmap/ic_launcher')));
   }
 
   static Future<void> sync(Wallet w) async {
@@ -597,11 +599,11 @@ class Reminders {
     var i = 1;
     for (final e in due.take(maxScheduled)) {
       await plugin.zonedSchedule(
-          i++,
-          'MyWallet',
-          '${e.key['t']}',
-          tz.TZDateTime.from(e.value.toUtc(), tz.UTC),
-          e.key['ch'] == 'debt'
+          id: i++,
+          title: 'MyWallet',
+          body: '${e.key['t']}',
+          scheduledDate: tz.TZDateTime.from(e.value.toUtc(), tz.UTC),
+          notificationDetails: e.key['ch'] == 'debt'
               ? const NotificationDetails(
                   android: AndroidNotificationDetails(
                       'wallet_debts', 'الديون / Debts',
@@ -610,9 +612,7 @@ class Reminders {
                   android: AndroidNotificationDetails(
                       'wallet_tasks', 'المهام / Tasks',
                       importance: Importance.high, priority: Priority.high)),
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime);
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle);
     }
   }
 }

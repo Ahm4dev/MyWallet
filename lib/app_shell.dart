@@ -182,13 +182,11 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   Future<void> importRecovery() async {
     try {
       allowExternalFlow();
-      final f = await FilePicker.platform.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['json', 'xlsx'],
-          withData: true);
-      if (f == null) return;
-      final selected = f.files.single;
-      var bytes = selected.bytes ?? await File(selected.path!).readAsBytes();
+      final picked = await FilePicker.pickFiles(
+          type: FileType.custom, allowedExtensions: ['json', 'xlsx']);
+      if (picked.isEmpty) return;
+      final selected = picked.single;
+      var bytes = await selected.readAsBytes();
       final ext = '${selected.extension}'.toLowerCase();
       if (ext == 'json' && isEncryptedBackup(bytes)) {
         if (!mounted) return;
@@ -207,7 +205,9 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     try {
       allowExternalFlow();
       final f = await storage!.exportDamaged();
-      if (f != null) await Share.shareXFiles([XFile(f.path)]);
+      if (f != null) {
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
+      }
     } catch (e) {
       notices.show(cleanError(e, english: wallet.s['lang'] == 'en'), isError: true);
     }
@@ -289,13 +289,13 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   /// (sent only when it changes).
   void syncWindowColor(ReferencePalette c) {
     final color = c.background;
-    if (widget.testMode || _windowColor == color.value) return;
-    _windowColor = color.value;
+    if (widget.testMode || _windowColor == color.toARGB32()) return;
+    _windowColor = color.toARGB32();
     // Saved natively too, so a recreated screen starts in these colours.
     const MethodChannel('mywallet/platform').invokeMethod('windowColor', {
-      'background': color.value,
-      'status': c.background.value,
-      'nav': c.surface.value,
+      'background': color.toARGB32(),
+      'status': c.background.toARGB32(),
+      'nav': c.surface.toARGB32(),
       'dark': c.dark
     })
         .catchError((Object e) {
@@ -429,7 +429,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
               backgroundColor: colors.background,
               foregroundColor: colors.text,
               systemOverlayStyle: walletSystemChrome(colors)),
-          cardTheme: CardTheme(
+          cardTheme: CardThemeData(
               color: colors.surface,
               surfaceTintColor: Colors.transparent,
               elevation: 0,
@@ -447,7 +447,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
               style: TextButton.styleFrom(
                   textStyle: text.copyWith(
                       fontSize: 12, fontWeight: FontWeight.w700))),
-          dialogTheme: DialogTheme(
+          dialogTheme: DialogThemeData(
               titleTextStyle:
                   text.copyWith(fontSize: 18, fontWeight: FontWeight.w700),
               contentTextStyle: text,
@@ -757,7 +757,7 @@ class _LockState extends State<LockScreen> {
       final verified = await local.canCheckBiometrics &&
           await local.authenticate(
               localizedReason: tr('افتح MyWallet', 'Unlock MyWallet'),
-              options: const AuthenticationOptions(biometricOnly: true));
+              biometricOnly: true);
       if (!mounted) return;
       if (verified)
         await widget.onUnlock();

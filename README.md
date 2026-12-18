@@ -7,7 +7,7 @@ Signing files are NOT stored in this repository. See GITHUB_BUILD_AR.md.
 
 ## Requirements
 
-Flutter 3.24.5 (Dart 3.5.4), a full JDK 17 and Android SDK 35 (some plugins also use SDK 34).
+Flutter 3.50.3 (Dart 3.14.3), a full JDK 25 and Android SDK 37.2 (compileSdk 37.2, targetSdk 36). Gradle 9.6.1, Android Gradle Plugin 9.4.1 and Kotlin 2.4.20 (the newest Flutter 3.50 supports). Minimum Android 7.0 (API 24).
 
 ## Build
 
