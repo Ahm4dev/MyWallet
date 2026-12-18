@@ -579,9 +579,10 @@ class Wallet {
     final free = full == null || preMissing
         ? null
         : max(0.0, moneyRound(full - waiting - consumed, base));
-    final plan = full == null || preMissing
-            ? null
-            : max(0.0, moneyRound(full - waiting, base)),
+    // A due installment raises the plan by what it consumed, so the remaining
+    // stays budget - prepaid share - other spending (never below what that
+    // gives), also when the prepaid share is larger than the budget.
+    final plan = free == null ? null : moneyRound(free + consumed, base),
         actual = spendMissing || preMissing
             ? null
             : moneyRound(spent + duePre, base),

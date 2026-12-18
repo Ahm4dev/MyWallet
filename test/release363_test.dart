@@ -90,4 +90,23 @@ void main() {
     expect(r['plan'], 120000);
     expect(r['spent'], 10000);
   });
+
+  test('an installment larger than the budget is not an overspend once due',
+      () {
+    final w = wallet(DateTime(2026, 12, 26, 12));
+    w.s['bud'] = [
+      {'id': 'b', 'cat': 'إيجار', 'amt': 50000, 'cur': 'USD', 'per': 'm'}
+    ];
+    final r = item(w, '2026-12');
+    // Budget 500, installment 1,000: before the change remaining was
+    // max(0, 500 - 1,000) - 100 = -100; it stays so after the due date.
+    expect(r['plan'], 100000);
+    expect(r['spent'], 110000);
+    expect(r['remaining'], -10000);
+    final before = item(wallet(DateTime(2026, 12, 10, 12))
+      ..s['bud'] = [
+        {'id': 'b', 'cat': 'إيجار', 'amt': 50000, 'cur': 'USD', 'per': 'm'}
+      ], '2026-12');
+    expect(before['remaining'], -10000);
+  });
 }
