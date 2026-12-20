@@ -39,7 +39,9 @@ extension _TransactionsPageSections on _HomeState {
       labels['cashFlow'] = {
             'in': tr('المقبوضات', 'Receipts'),
             'out': tr('المدفوعات', 'Payments'),
-            'adjust': tr('التسويات', 'Adjustments')
+            'adjust': tr('التسويات', 'Adjustments'),
+            'deferred': tr('إيراد محمّل على الشهر التالي',
+                'Income for next month')
           }[flow] ??
           flow;
     if ('${txOptions['cat'] ?? ''}'.isNotEmpty)
@@ -107,7 +109,11 @@ extension _TransactionsPageSections on _HomeState {
 
   /// Range text of a non-month transactions period, e.g. "1 Dec → 12 Dec".
 
-  Widget txTile(Data t) {
+  // Each row keeps its own identity, so a changed amount counts only within
+  // the same record, never from the row that used to be in its place.
+  Widget txTile(Data t) =>
+      KeyedSubtree(key: ValueKey('row-tx-${t['id']}'), child: _txTile(t));
+  Widget _txTile(Data t) {
     final transfer = t['type'] == 'tr',
         income = t['type'] == 'in',
         color = transfer
@@ -226,10 +232,29 @@ extension _TransactionsPageSections on _HomeState {
                 padding:
                     const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                 decoration: BoxDecoration(
-                    gradient: LinearGradient(colors: [
-                      ReferencePalette.of(context).primarySoft.withValues(alpha: .65),
-                      ReferenceStyle.surface(context)
-                    ]),
+                    // In dark mode the light-mode tint (a dark teal at 65 %)
+                    // was barely different from the card, so the day strip
+                    // uses a clearer tint of the theme colour there.
+                    gradient: LinearGradient(
+                        colors: ReferencePalette.of(context).dark
+                            ? [
+                                Color.alphaBlend(
+                                    ReferencePalette.of(context)
+                                        .primary
+                                        .withValues(alpha: .30),
+                                    ReferenceStyle.surface(context)),
+                                Color.alphaBlend(
+                                    ReferencePalette.of(context)
+                                        .primary
+                                        .withValues(alpha: .10),
+                                    ReferenceStyle.surface(context))
+                              ]
+                            : [
+                                ReferencePalette.of(context)
+                                    .primarySoft
+                                    .withValues(alpha: .65),
+                                ReferenceStyle.surface(context)
+                              ]),
                     border: BorderDirectional(
                         start: BorderSide(
                             color: ReferencePalette.of(context).primary,
@@ -297,34 +322,39 @@ extension _TransactionsPageSections on _HomeState {
     final wideFrom = from.startsWith('0001')
         ? from
         : '${addMonths(from, -1).substring(0, 7)}-01';
-    final recognized = wideFrom == from
-        ? list
-        : w.filteredTransactions(wideFrom, to, options: listOptions);
-    double income = 0, expense = 0;
-    bool invalid = false;
-    for (final t in recognized) {
-      if (t['type'] != 'in' || adj(t)) continue;
-      final at = w.incomeDate(t);
-      if (at.compareTo(from) < 0 || at.compareTo(to) > 0) continue;
-      try {
-        income += w.txBase(t);
-      } catch (_) {
-        invalid = true;
+    // Period totals are kept until the data or the filters change, instead
+    // of being added up again on every rebuild of the page.
+    final q = w.remember('txq|$wideFrom|$limitKey', () {
+      final recognized = wideFrom == from
+          ? list
+          : w.filteredTransactions(wideFrom, to, options: listOptions);
+      double income = 0, expense = 0;
+      bool invalid = false;
+      for (final t in recognized) {
+        if (t['type'] != 'in' || adj(t)) continue;
+        final at = w.incomeDate(t);
+        if (at.compareTo(from) < 0 || at.compareTo(to) > 0) continue;
+        try {
+          income += w.txBase(t);
+        } catch (_) {
+          invalid = true;
+        }
       }
-    }
-    for (final t in list) {
-      if (t['type'] == 'tr' || t['type'] == 'in' || adj(t)) continue;
-      try {
-        expense += w.txBase(t);
-      } catch (_) {
-        invalid = true;
+      for (final t in list) {
+        if (t['type'] == 'tr' || t['type'] == 'in' || adj(t)) continue;
+        try {
+          expense += w.txBase(t);
+        } catch (_) {
+          invalid = true;
+        }
       }
-    }
-    final q = {'i': income, 'o': expense, 'invalid': invalid},
+      return <String, Object?>{'i': income, 'o': expense, 'invalid': invalid};
+    }),
         cash = w.cash(from, to,
             accounts: accFilter.isEmpty ? [] : [accFilter],
             future: true,
-            includeSavings: txOptions['accountLedger'] == 1);
+            includeSavings: txOptions['accountLedger'] == 1,
+            incomePeriod: txOptions['incomePeriod'] == 1);
     final ledger =
         txOptions['accountLedger'] == 1 ? w.account(accFilter) : null;
     final ledgerRow = ledger == null

@@ -11,6 +11,17 @@ String dateKey(DateTime d) =>
 DateTime Function() walletClock = DateTime.now;
 String get today => dateKey(walletClock());
 String get monthNow => today.substring(0, 7);
+/// The current time as HH:mm, the format of a transaction's `tm`.
+String nowTime() {
+  final d = walletClock();
+  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+/// A share in hundredths of a percent as text: 10000 → 100%, 1250 → 12.5%.
+String sharePercent(dynamic share) {
+  final v = n(share).round();
+  if (v % 100 == 0) return '${v ~/ 100}%';
+  return '${(v / 100).toStringAsFixed(v % 10 == 0 ? 1 : 2)}%';
+}
 String Function()? walletIdOverride;
 String id() =>
     walletIdOverride?.call() ??
@@ -893,6 +904,7 @@ class Wallet {
   double reservedAgainstBalance(Data a, double balance, String cutoff) {
     if (!liquid(a)) return 0;
     var target = n(a['savingsReserve']);
+    var full = false;
     final history = rows(a['savingsHistory'])
       ..sort((x, y) => '${x['date']}'.compareTo('${y['date']}'));
     if (history.isNotEmpty) {
@@ -900,8 +912,11 @@ class Wallet {
       for (final row in history) {
         if ('${row['date']}'.compareTo(cutoff) > 0) break;
         target = n(row['amount']);
+        full = row['full'] == 1;
       }
     }
+    // A fully saved account reserves its whole balance, whatever it is.
+    if (full) return moneyRound(max(0, balance), a['cur']);
     return moneyRound(min(max(0, target), max(0, balance)), a['cur']);
   }
 
@@ -978,16 +993,21 @@ class Wallet {
       List<String> currencies = const [],
       bool future = false,
       bool archived = true,
-      bool includeSavings = false}) {
+      bool includeSavings = false,
+      bool incomePeriod = false}) {
     return remember(
-        'c|${[from, to, accounts.join(','), currencies.join(','), future, archived, includeSavings].join('|')}',
+        'c|${[from, to, accounts.join(','), currencies.join(','), future, archived, includeSavings, incomePeriod].join('|')}',
         () => _cash(from, to, accounts, currencies, future, archived,
-            includeSavings));
+            includeSavings, incomePeriod));
   }
 
+  /// With [incomePeriod], income moved to the next month counts in that
+  /// month: in its opening balance and its receipts. The month it was
+  /// received in shows it as `deferred`, so the closing balance stays the
+  /// real one: open + in − out + adjust + deferred = close.
   Data _cash(String from, String to, List<String> accounts,
       List<String> currencies, bool future, bool archived,
-      bool includeSavings) {
+      bool includeSavings, bool incomePeriod) {
     final end = future
         ? to
         : to.compareTo(today) < 0
@@ -1001,15 +1021,19 @@ class Wallet {
           'in': 0.0,
           'out': 0.0,
           'adjust': 0.0,
+          'deferred': 0.0,
           'close': 0.0
         }
     };
     void add(dynamic aid, Data t, double delta) {
       final row = flows[aid];
       if (row == null || '${t['date']}'.compareTo(end) > 0) return;
-      if ('${t['date']}'.compareTo(from) < 0) {
+      final at = incomePeriod ? incomeDate(t) : '${t['date']}';
+      if (at.compareTo(from) < 0) {
         row['open'] += delta;
-      } else if ('${t['date']}'.compareTo(end) <= 0) {
+      } else if (at.compareTo(end) > 0) {
+        row['deferred'] += delta;
+      } else {
         if (t['recon'] != null) {
           row['adjust'] += delta;
         } else if (delta > 0) {
@@ -1025,8 +1049,11 @@ class Wallet {
       if (t['type'] == 'tr') add(t['to'], t, n(t['amt2']));
     }
     for (final row in flows.values) {
-      row['close'] =
-          n(row['open']) + n(row['in']) - n(row['out']) + n(row['adjust']);
+      row['close'] = n(row['open']) +
+          n(row['in']) -
+          n(row['out']) +
+          n(row['adjust']) +
+          n(row['deferred']);
     }
     final selected = flows.values.where((z) {
       final a = z['a'];
@@ -1039,6 +1066,7 @@ class Wallet {
       'in': 0.0,
       'out': 0.0,
       'adjust': 0.0,
+      'deferred': 0.0,
       'close': 0.0,
       'invalid': false,
       'rows': selected,
@@ -1080,7 +1108,7 @@ class Wallet {
       } catch (_) {
         result['invalid'] = true;
       }
-      for (final field in ['open', 'in', 'out', 'adjust', 'close']) {
+      for (final field in ['open', 'in', 'out', 'adjust', 'deferred', 'close']) {
         final reserve = field == 'open'
             ? opening
             : field == 'close'
@@ -1094,7 +1122,7 @@ class Wallet {
       }
     }
     final invalid = result['invalid'] == true;
-    for (final field in ['open', 'in', 'out', 'adjust', 'close']) {
+    for (final field in ['open', 'in', 'out', 'adjust', 'deferred', 'close']) {
       result[field] = invalid ? null : moneyRound(n(result[field]), base);
     }
     result['internalIn'] = invalid ? null : incoming;
@@ -1111,6 +1139,7 @@ class Wallet {
                     n(result['in']) -
                     n(result['out']) +
                     n(result['adjust']) +
+                    n(result['deferred']) +
                     incoming -
                     outgoing +
                     n(result['reserveChange'])),
@@ -1323,8 +1352,23 @@ class Wallet {
     s['accs'] = list;
   }
 
-  void setSavings(Data a, double v, String d) {
-    if (v < 0 || v > max(0, balance(a)) && v != n(a['savingsReserve'])) {
+  /// Whether the account's current savings are its whole balance.
+  bool savingsFull(Data a) {
+    final h = rows(a['savingsHistory'])
+        .where((r) => '${r['date']}'.compareTo(today) <= 0)
+        .toList()
+      ..sort((x, y) => '${x['date']}'.compareTo('${y['date']}'));
+    return h.isNotEmpty && h.last['full'] == 1;
+  }
+
+  /// With [full] the whole balance is saved from [d] on, also as it changes;
+  /// [v] is then ignored.
+  void setSavings(Data a, double v, String d, {bool full = false}) {
+    // The amount of a full row is only the balance when it was set: the
+    // reserve follows the balance itself.
+    if (full) v = moneyRound(max(0, balance(a, d)), a['cur']);
+    if (!full &&
+        (v < 0 || v > max(0, balance(a)) && v != n(a['savingsReserve']))) {
       throw StateError('الادخار يتجاوز رصيد الحساب / Savings exceed balance');
     }
     final h = a['savingsHistory'] is List
@@ -1333,7 +1377,7 @@ class Wallet {
             {'date': '', 'amount': n(a['savingsReserve'])}
           ];
     h.removeWhere((h) => h['date'] == d);
-    h.add({'date': d, 'amount': v});
+    h.add({'date': d, 'amount': v, if (full) 'full': 1});
     h.sort((a, b) => '${a['date']}'.compareTo('${b['date']}'));
     a['savingsHistory'] = h;
     a['savingsReserve'] = v;
@@ -1349,6 +1393,11 @@ class Wallet {
       throw StateError('عملة الحركة يجب أن تطابق عملة الحساب');
     }
     if (t['type'] != 'in') t.remove('incomeMonthOffset');
+    // Every transaction has a date and a time: one without a valid time
+    // (an automatic or linked record) takes the moment it is recorded.
+    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch('${t['tm'] ?? ''}')) {
+      t['tm'] = nowTime();
+    }
     t['amt'] = moneyRound(n(t['amt']), cur);
     t['av'] = t['amt'];
     if (t['type'] == 'tr') {
@@ -1737,7 +1786,7 @@ class Wallet {
           'amt2': shortage,
           'cat': '',
           'date': date,
-          'tm': '00:00',
+          'tm': nowTime(),
           'note': 'فرق تمويل المقدم — دون حركة نقدية'
         });
         final plans = rows(a['amortPlans']);
@@ -1848,7 +1897,7 @@ class Wallet {
         'acc': a['id'],
         'cur': a['cur'],
         'date': r['date'],
-        'tm': old?['tm'] ?? '00:00',
+        'tm': old?['tm'] ?? nowTime(),
         'cat': 'تسوية جردية',
         'note': r['note'] ?? '',
         'recon': r['id']
@@ -1858,6 +1907,47 @@ class Wallet {
     }
     s['tx'] = listTx;
     s['rcn'] = records;
+  }
+
+  /// The bank fee of a transfer: one expense from the same account, in its
+  /// currency, on the transfer's date and time. A fee of 0 removes it.
+  void setTransferFee(Data transfer, double fee) {
+    final tid = transfer['id'],
+        old = transactions.where((t) => t['feeFor'] == tid).firstOrNull;
+    s['tx'] = transactions.where((t) => t['feeFor'] != tid).toList();
+    if (fee <= 0) return;
+    putTx({
+      'id': old?['id'] ?? id(),
+      'to': '',
+      'amt2': 0,
+      'type': 'out',
+      'amt': fee,
+      'cur': transfer['cur'],
+      'acc': transfer['acc'],
+      'date': transfer['date'],
+      'tm': transfer['tm'] ?? nowTime(),
+      'cat': 'مصروفات بنكية',
+      'note': '${old?['note'] ?? ''}'.trim().isEmpty ? 'عمولة تحويل' : old!['note'],
+      'feeFor': tid,
+      if (transfer['x'] != null) 'x': transfer['x']
+    });
+  }
+
+  /// Keeps a transfer's fees on its account, date and time after an edit
+  /// that did not set the fee; a fee in another currency is unlinked.
+  void syncTransferFees(Data transfer) {
+    s['tx'] = transactions.map((t) {
+      if (t['feeFor'] != transfer['id']) return t;
+      final account = this.account(transfer['acc']);
+      if (account == null || account['cur'] != t['cur']) {
+        t.remove('feeFor');
+      } else {
+        t['acc'] = transfer['acc'];
+        t['date'] = transfer['date'];
+        t['tm'] = transfer['tm'] ?? t['tm'] ?? nowTime();
+      }
+      return t;
+    }).toList();
   }
 
   void editTx(String tid, Data replacement, {Data options = const {}}) {
@@ -2181,26 +2271,10 @@ class Wallet {
     }
     if (x['x'] == null && old['cur'] == x['cur']) x['x'] = old['x'];
     putTx(x);
-    final fees = transactions.where((t) => t['feeFor'] == tid).toList();
     if (x['type'] == 'tr' && options['fee'] is num) {
-      s['tx'] = transactions.where((t) => t['feeFor'] != tid).toList();
-      if (n(options['fee']) > 0) {
-        putTx({
-          'id': fees.firstOrNull?['id'] ?? id(),
-          'to': '',
-          'amt2': 0,
-          'type': 'out',
-          'amt': n(options['fee']),
-          'cur': x['cur'],
-          'acc': x['acc'],
-          'date': x['date'],
-          'tm': x['tm'],
-          'cat': 'مصروفات بنكية',
-          'note': 'عمولة تحويل',
-          'feeFor': tid,
-          'x': x['x']
-        });
-      }
+      setTransferFee(x, n(options['fee']));
+    } else if (x['type'] == 'tr') {
+      syncTransferFees(x);
     } else {
       s['tx'] = transactions.map((t) {
         if (t['feeFor'] == tid) t.remove('feeFor');
@@ -2336,7 +2410,7 @@ class Wallet {
               'amt2': 0,
               'cat': a['pcat'] ?? 'أخرى',
               'date': date,
-              'tm': '00:00',
+              'tm': nowTime(),
               'note':
                   '${s['lang'] == 'en' ? 'Automatic consumption' : 'استهلاك تلقائي'} · ${a['name']} · ${i + 1}/${p['months']}',
               'amortId': p['id'],
@@ -2417,8 +2491,7 @@ class Wallet {
             'amt2': amt2,
             'cat': b == null ? r['cat'] : '',
             'date': date,
-            'tm':
-                '${walletClock().hour.toString().padLeft(2, '0')}:${walletClock().minute.toString().padLeft(2, '0')}',
+            'tm': nowTime(),
             if (r['type'] == 'in')
               'incomeMonthOffset': n(r['incomeMonthOffset']) == 1 ? 1 : 0,
             'note': r['note'] ?? '',
@@ -2472,73 +2545,119 @@ class Wallet {
   }
 
   bool goalLinked(Data g) => g['allocationMode'] == 'actual';
+
+  /// The savings a linked goal draws from: `cash` (money set aside in the
+  /// accounts), `gold` (value of the gold) or `all` (both; the default,
+  /// also for goals saved before sources existed).
+  static const goalSources = ['all', 'cash', 'gold'];
+  static String goalSourceName(String source, {bool english = false}) =>
+      switch (source) {
+        'cash' => english ? 'Cash savings' : 'المدخرات النقدية',
+        'gold' => english ? 'Gold savings' : 'مدخرات الذهب',
+        _ => english ? 'All savings' : 'كل المدخرات'
+      };
+  String goalSource(Data g) =>
+      goalSources.contains(g['allocationSource']) ? g['allocationSource'] : 'all';
+
+  /// Actual savings by source, in the base currency; a source whose value
+  /// cannot be known (missing rate or gold price) is null.
+  Data savingsPools() {
+    double? cash, gold;
+    try {
+      cash = accounts.fold<double>(0.0, (v, a) {
+        // Accounts without savings need no exchange rate.
+        final r = liquid(a) ? reserved(a) : 0.0;
+        return v + (r > 0 ? toBase(r, a['cur']) : 0.0);
+      });
+    } catch (_) {}
+    try {
+      gold = accounts.fold<double>(
+          0.0, (v, a) => v + (a['type'] == 'gold' ? goldValue(a) : 0.0));
+    } catch (_) {}
+    final all = cash == null || gold == null ? null : cash + gold;
+    return {'cash': cash, 'gold': gold, 'all': all};
+  }
+
   Data goalPlan([List<Data>? goals]) {
     final all = goals ?? list('goals'),
         linked = all.where(goalLinked).toList(),
         shares = linked.fold(0, (v, g) => v + n(g['allocationShare']).toInt()),
-        allocations = <String, dynamic>{};
-    double? raw;
-    try {
-      raw = savings();
-    } catch (_) {}
+        allocations = <String, dynamic>{},
+        pools = savingsPools(),
+        raw = pools['all'] as double?,
+        scale = pow(10, digits(base)) / 100;
     final pool = raw == null ? null : max(0.0, moneyRound(raw, base));
-    if (pool == null) {
-      return {
-        'raw': raw,
-        'pool': null,
-        'share': shares,
-        'allocated': null,
-        'remaining': null,
-        'allocations': {for (final g in linked) '${g['id']}': null}
-      };
-    }
-    final scale = pow(10, digits(base)) / 100, units = (pool * scale).round();
-    if (units.abs() > 9007199254740991) {
-      return {
-        'raw': raw,
-        'pool': null,
-        'share': shares,
-        'allocated': null,
-        'remaining': null,
-        'allocations': {for (final g in linked) '${g['id']}': null}
-      };
-    }
-    final target =
-            (BigInt.from(units) * BigInt.from(shares) ~/ BigInt.from(10000))
-                .toInt(),
-        r = <Data>[];
-    for (var i = 0; i < linked.length; i++) {
-      final g = linked[i],
-          exact =
-              BigInt.from(units) * BigInt.from(n(g['allocationShare']).toInt());
-      r.add({
-        'g': g,
-        'i': i,
-        'units': (exact ~/ BigInt.from(10000)).toInt(),
-        'fraction': (exact % BigInt.from(10000)).toInt()
-      });
-    }
-    var remainder = target - r.fold(0, (v, row) => v + n(row['units']).toInt());
-    final sorted = r.toList()
-      ..sort((a, b) => a['fraction'] == b['fraction']
-          ? n(a['i']).compareTo(n(b['i']))
-          : n(b['fraction']).compareTo(n(a['fraction'])));
-    for (final row in sorted) {
-      if (remainder <= 0) break;
-      if (n(row['g']['allocationShare']) > 0) {
-        row['units']++;
-        remainder--;
+    // Each source is shared out on its own (largest remainder, in minor
+    // units), so the shares of one source add up to at most its value.
+    final bySource = <String, Data>{};
+    double allocated = 0;
+    var known = true;
+    for (final source in goalSources) {
+      final members = linked.where((g) => goalSource(g) == source).toList(),
+          sourceShares =
+              members.fold(0, (v, g) => v + n(g['allocationShare']).toInt()),
+          value = pools[source] as double?,
+          sourcePool = value == null ? null : max(0.0, moneyRound(value, base));
+      final units = sourcePool == null ? null : (sourcePool * scale).round();
+      if (units == null || units.abs() > 9007199254740991) {
+        for (final g in members) {
+          allocations['${g['id']}'] = null;
+        }
+        if (members.isNotEmpty) known = false;
+        bySource[source] = {
+          'pool': sourcePool,
+          'share': sourceShares,
+          'allocated': null
+        };
+        continue;
       }
-    }
-    for (final row in r) {
-      allocations['${row['g']['id']}'] = n(row['units']) / scale;
+      final target = (BigInt.from(units) *
+                  BigInt.from(sourceShares) ~/
+                  BigInt.from(10000))
+              .toInt(),
+          r = <Data>[];
+      for (var i = 0; i < members.length; i++) {
+        final g = members[i],
+            exact = BigInt.from(units) *
+                BigInt.from(n(g['allocationShare']).toInt());
+        r.add({
+          'g': g,
+          'i': i,
+          'units': (exact ~/ BigInt.from(10000)).toInt(),
+          'fraction': (exact % BigInt.from(10000)).toInt()
+        });
+      }
+      var remainder =
+          target - r.fold(0, (v, row) => v + n(row['units']).toInt());
+      final sorted = r.toList()
+        ..sort((a, b) => a['fraction'] == b['fraction']
+            ? n(a['i']).compareTo(n(b['i']))
+            : n(b['fraction']).compareTo(n(a['fraction'])));
+      for (final row in sorted) {
+        if (remainder <= 0) break;
+        if (n(row['g']['allocationShare']) > 0) {
+          row['units']++;
+          remainder--;
+        }
+      }
+      for (final row in r) {
+        allocations['${row['g']['id']}'] = n(row['units']) / scale;
+      }
+      allocated += target / scale;
+      bySource[source] = {
+        'pool': sourcePool,
+        'share': sourceShares,
+        'allocated': target / scale
+      };
     }
     return {
       'raw': raw,
       'pool': pool,
       'share': shares,
-      'allocated': target / scale,
-      'remaining': moneyRound(pool - target / scale, base),
+      'sources': bySource,
+      'allocated': pool == null || !known ? null : allocated,
+      'remaining':
+          pool == null || !known ? null : moneyRound(pool - allocated, base),
       'allocations': allocations
     };
   }
@@ -2587,10 +2706,11 @@ class Wallet {
               g['id'],
               g['cur'],
               goalLinked(g) ? g['allocationShare'] : null,
+              goalLinked(g) ? goalSource(g) : null,
               goalLinked(g) ? null : g['saved']
             ])
         .toList());
-    var shares = 0;
+    final shares = <String, int>{};
     for (final g in goals) {
       if (g['allocationMode'] != null &&
           !['manual', 'actual'].contains(g['allocationMode'])) {
@@ -2601,11 +2721,16 @@ class Wallet {
         if (share is! int || share < 0 || share > 10000) {
           throw StateError('نسبة تخصيص غير صالحة');
         }
-        shares += share;
+        if (g['allocationSource'] != null &&
+            !goalSources.contains(g['allocationSource'])) {
+          throw StateError('مصدر تخصيص غير صالح');
+        }
+        shares[goalSource(g)] = (shares[goalSource(g)] ?? 0) + share;
       }
     }
-    if (shares > 10000) {
-      throw StateError('مجموع نسب الأهداف المرتبطة يتجاوز 100٪');
+    // Each source can be shared out up to 100%.
+    if (shares.values.any((v) => v > 10000)) {
+      throw StateError('مجموع نسب الأهداف المرتبطة بنفس المدخرات يتجاوز 100٪');
     }
     if (key(goals) != key(list('goals'))) {
       final next = goalCapacity(goals);
@@ -2626,13 +2751,105 @@ class Wallet {
     s['goals'] = goals;
   }
 
-  int? goalShareBudget(List<Data> goals) {
-    final c = goalCapacity(goals);
-    if (c['pool'] == null || c['manual'] == null) return null;
-    if (c['pool'] == 0) return c['manual'] == 0 ? 10000 : 0;
-    return (((n(c['pool']) - n(c['manual'])) / n(c['pool']) * 10000 + 1e-8)
-            .floor())
+  /// The most a source's linked goals can share (basis points) so that
+  /// all allocations, manual and from every source, stay within the actual
+  /// savings: the total left after the other allocations, over the source.
+  int? goalShareBudget(List<Data> goals, [String source = 'all']) {
+    final c = goalCapacity(goals),
+        own = (c['sources'] as Map?)?[source] as Map?,
+        pool = own?['pool'];
+    if (c['pool'] == null ||
+        c['totalAllocated'] == null ||
+        pool == null ||
+        own?['allocated'] == null) {
+      return null;
+    }
+    final others = n(c['totalAllocated']) - n(own!['allocated']);
+    if (n(pool) == 0) return others == 0 ? 10000 : 0;
+    return (((n(c['pool']) - others) / n(pool) * 10000 + 1e-8).floor())
         .clamp(0, 10000);
+  }
+
+  /// Sets the share of goal [id] in a distribution draft and lowers the
+  /// other goals it conflicts with, so nothing exceeds the savings: first
+  /// the goals of the same source (to 100% together), then the goals of
+  /// the sources that overlap it (all savings against cash and gold). If
+  /// that is not enough the goal itself gets what is left.
+  List<Data> goalRebalance(List<Data> draft, Object? id, int share) {
+    final rows = [
+      for (final r in draft)
+        {...r, 'share': r['on'] == true ? n(r['share']).round() : 0}
+    ];
+    final me = rows.firstWhere((r) => r['id'] == id);
+    if (me['on'] != true) return rows;
+    final source = '${me['source']}';
+    me['share'] = share.clamp(0, 10000);
+    Iterable<Data> of(String s, {bool others = true}) => rows.where((r) =>
+        r['on'] == true &&
+        r['source'] == s &&
+        (!others || r['id'] != id));
+    int total(Iterable<Data> list) =>
+        list.fold(0, (v, r) => v + (r['share'] as int));
+    // Lowers the goals in proportion until together they reach [limit].
+    void shrink(Iterable<Data> list, int limit) {
+      final items = list.toList(), sum = total(items);
+      if (sum <= limit) return;
+      for (final r in items) {
+        r['share'] = sum == 0 ? 0 : (r['share'] as int) * max(0, limit) ~/ sum;
+      }
+    }
+
+    int? budget(String s) {
+      try {
+        return goalShareBudget(
+            goalDistribution([
+              for (final r in rows)
+                r['on'] == true && r['source'] == s ? {...r, 'share': 0} : r
+            ]),
+            s);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    shrink(of(source), 10000 - (me['share'] as int));
+    final pools = savingsPools();
+    if (source != 'all') {
+      final b = budget('all');
+      if (b != null) shrink(of('all', others: false), b);
+    } else {
+      // All savings overlaps cash and gold: free the money it needs from
+      // their goals.
+      final c = (() {
+        try {
+          return goalCapacity(goalDistribution(rows));
+        } catch (_) {
+          return null;
+        }
+      })();
+      final excess = n(c?['excess']);
+      if (excess > 0) {
+        final money = {
+          for (final s in ['cash', 'gold'])
+            s: n(pools[s]) * total(of(s, others: false)) / 10000
+        };
+        final sum = money.values.fold(0.0, (a, b) => a + b);
+        if (sum > 0) {
+          final keep = max(0.0, (sum - excess) / sum);
+          for (final s in ['cash', 'gold']) {
+            shrink(of(s, others: false),
+                (total(of(s, others: false)) * keep).floor());
+          }
+        }
+      }
+    }
+    // Whatever cannot be freed is taken off the goal itself.
+    final b = budget(source);
+    if (b != null) {
+      final rest = total(of(source));
+      if (rest + (me['share'] as int) > b) me['share'] = max(0, b - rest);
+    }
+    return rows;
   }
 
   List<Data> goalDistribution(List<Data> draft) {
@@ -2640,10 +2857,12 @@ class Wallet {
     return list('goals').map((g) {
       final r = draft.where((r) => r['id'] == g['id']).firstOrNull;
       if (r?['on'] == true) {
+        final source = goalSources.contains(r!['source']) ? r['source'] : 'all';
         return {
           ...g,
           'allocationMode': 'actual',
-          'allocationShare': r!['share']
+          'allocationShare': r['share'],
+          'allocationSource': source
         };
       }
       final saved = goalSaved(g, plan);
@@ -2651,14 +2870,16 @@ class Wallet {
         throw StateError('أكمل أسعار الصرف والذهب قبل فك الربط');
       }
       return {...g, 'saved': saved, 'allocationMode': 'manual'}
-        ..remove('allocationShare');
+        ..remove('allocationShare')
+        ..remove('allocationSource');
     }).toList();
   }
 
   void allocateGoal(Data goal, double v) {
     if (v < 0) throw StateError('قيمة سالبة');
     final next = {...goal, 'saved': v, 'allocationMode': 'manual'}
-      ..remove('allocationShare');
+      ..remove('allocationShare')
+      ..remove('allocationSource');
     commitGoals([...list('goals').where((g) => g['id'] != goal['id']), next]);
   }
 

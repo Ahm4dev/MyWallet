@@ -96,15 +96,25 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         logQuiet('Reminders.init', e);
       }
       if (!locked) await autoProcess();
+      if (!locked) pushAlerts();
     } catch (e) {
       fatal = '$e';
     }
     if (mounted) setState(() => loading = false);
     if (!widget.testMode) {
       timer = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (!locked && !loading && fatal == null) autoProcess(periodic: true);
+        if (!locked && !loading && fatal == null) {
+          autoProcess(periodic: true).whenComplete(pushAlerts);
+        }
       });
     }
+  }
+
+  /// Posts new app alerts to the Android notification shade while the app
+  /// is open and unlocked (alert texts can show amounts).
+  void pushAlerts() {
+    if (widget.testMode || locked || loading || fatal != null) return;
+    unawaited(Reminders.pushAlerts(wallet));
   }
 
   bool processing = false;
@@ -246,7 +256,9 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       // post due items only if the day or the data changed meanwhile.
       if (!locked) {
         Future.delayed(const Duration(milliseconds: 700), () {
-          if (mounted && !locked) autoProcess(periodic: true);
+          if (mounted && !locked) {
+            autoProcess(periodic: true).whenComplete(pushAlerts);
+          }
         });
       }
     }
@@ -360,7 +372,10 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     final mode = wallet.s['theme'];
     ThemeData theme(Brightness b) {
       final colors = ReferencePalette(
-          '${wallet.s['pal'] ?? 'teal'}', b == Brightness.dark);
+          referenceThemeId(wallet.s['pal']).isEmpty
+              ? 'teal'
+              : referenceThemeId(wallet.s['pal']),
+          b == Brightness.dark);
       final text = TextStyle(
           fontFamily: 'Cairo',
           fontFamilyFallback: walletFontFallback,
@@ -459,9 +474,10 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
               shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20)))),
           inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: colors.surface, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.borderStrong)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colors.borderStrong)), labelStyle: text.copyWith(fontSize: 12, color: colors.muted), contentPadding: const EdgeInsets.all(12)),
           navigationBarTheme: const NavigationBarThemeData(height: 72),
-          // Android's zoom transition, unchanged except for the dark scrim.
+          // Short slide-and-fade over the previous page (no zoom snapshot,
+          // so no white flash between pages).
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
-            TargetPlatform.android: WalletZoomTransitionsBuilder(),
+            TargetPlatform.android: WalletSlideFadeTransitionsBuilder(),
           }),
           filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(foregroundColor: colors.onPrimary, backgroundColor: colors.primary, minimumSize: const Size(100, 40), textStyle: text.copyWith(fontSize: 14, fontWeight: FontWeight.w600), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)))));
     }
@@ -485,6 +501,9 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         navigatorKey: nav,
         title: 'MyWallet',
         debugShowCheckedModeBanner: false,
+        // Colours blend when switching light/dark or the colour theme.
+        themeAnimationDuration: const Duration(milliseconds: 350),
+        themeAnimationCurve: Curves.easeInOut,
         theme: theme(Brightness.light),
         darkTheme: theme(Brightness.dark),
         themeMode: mode == 'dark'
@@ -496,7 +515,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         supportedLocales: const [Locale('ar'), Locale('en')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: loading
-            ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+            ? const WalletLoadingSkeleton()
             : fatal != null
                 ? RecoveryScreen(
                     error: fatal!,

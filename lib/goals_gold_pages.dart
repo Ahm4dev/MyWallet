@@ -21,7 +21,23 @@ extension _GoalsGoldPageSections on _HomeState {
             })),
         pct = target != null && target > 0 && capped != null
             ? min(100.0, capped / target * 100)
-            : null;
+            : null,
+        // What all dated goals together need saved each month, in the base
+        // currency (same rule as each goal's card).
+        monthlyTotal = known(() => list.fold(0.0, (v, g) {
+              if (!validDate(g['date']) ||
+                  '${g['date']}'.compareTo(today) < 0) return v;
+              final saved = w.goalSaved(g, plan);
+              if (saved == null) throw StateError('FX');
+              final left = max(0.0, n(g['target']) - saved);
+              if (left <= 0) return v;
+              final d = DateTime.parse(g['date']), now = DateTime.parse(today),
+                  months = max(1,
+                      (d.year - now.year) * 12 + d.month - now.month),
+                  scale = pow(10, digits(g['cur'])) / 100;
+              return v +
+                  w.toBase((left * scale / months).ceil() / scale, g['cur']);
+            }));
     final colors = ReferencePalette.of(context);
     Widget note(String text) =>
         DisplayText(text, style: TextStyle(fontSize: 12, color: colors.muted));
@@ -46,10 +62,21 @@ extension _GoalsGoldPageSections on _HomeState {
             ]));
     return [
       if (n(capacity['excess']) > 0)
+        // The amount stays whole on its own line end, never split.
         ReferenceCard(
-            child: DisplayText(
-                '${tr('⚠️ تخصيصات الأهداف تتجاوز المدخرات الفعلية بمقدار', '⚠️ Goal allocations exceed actual savings by')} ${money(capacity['excess'])}',
-                style: TextStyle(fontSize: 14, color: colors.expense))),
+            child: Row(children: [
+          Expanded(
+              child: DisplayText(
+                  tr('⚠️ تخصيصات الأهداف تتجاوز المدخرات الفعلية بمقدار',
+                      '⚠️ Goal allocations exceed actual savings by'),
+                  style: TextStyle(fontSize: 14, color: colors.expense))),
+          const SizedBox(width: 8),
+          ReferenceMoneyText(money(capacity['excess']),
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: colors.expense))
+        ])),
       if (list.isNotEmpty)
         ReferenceCard(
             child: Column(
@@ -88,16 +115,36 @@ extension _GoalsGoldPageSections on _HomeState {
                           [
                             tr('المطلوب للاكتمال', 'Needed to complete'),
                             money(needed)
+                          ],
+                          [
+                            tr('الادخار الشهري المطلوب', 'Monthly saving needed'),
+                            money(monthlyTotal)
                           ]
                         ])
                           SizedBox(
                               width: (box.maxWidth - 9) / 2,
                               child: tile(item[0], item[1], summary: true))
                       ])),
-              const SizedBox(height: 8),
-              note(tr(
-                  'التخصيصات اليدوية ثابتة، والنسبية تتحدث مع المدخرات. مجموعهما لا يتجاوز المدخرات الفعلية عند التخصيص.',
-                  'Manual allocations are fixed; proportional allocations follow savings. Their combined total is limited to actual savings when allocating.'))
+              const SizedBox(height: 10),
+              // One distribution covers every goal, so it is edited from
+              // here rather than from each goal.
+              ReferenceButton(
+                  key: const ValueKey('goal-distribution-button'),
+                  minHeight: 44,
+                  onPressed: () => goalDistribution(),
+                  child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        DisplayText(
+                            list.any(w.goalLinked)
+                                ? tr('🔗 تعديل ربط المدخرات وتوزيعها',
+                                    '🔗 Edit savings links and distribution')
+                                : tr('🔗 ربط الأهداف بالمدخرات',
+                                    '🔗 Link goals to savings'),
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700))
+                      ])),
             ])),
       ReferenceCard(
           child:
@@ -107,7 +154,7 @@ extension _GoalsGoldPageSections on _HomeState {
             actionSize: 14,
             onPressed: () => goalForm()),
         for (final g in list)
-          Builder(builder: (context) {
+          Builder(key: ValueKey('row-goal-${g['id']}'), builder: (context) {
             final target = n(g['target']),
                 saved = w.goalSaved(g, plan),
                 remaining = saved == null ? null : max(0.0, target - saved),
@@ -127,124 +174,139 @@ extension _GoalsGoldPageSections on _HomeState {
                 monthly = remaining != null && months != null
                     ? (remaining * scale / months).ceil() / scale
                     : null;
-            return Container(
+            Widget figure(String label, String value, {Color? color}) =>
+                Expanded(
+                    child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 6),
+                        decoration: BoxDecoration(
+                            color: colors.panel,
+                            borderRadius: BorderRadius.circular(10)),
+                        child: Column(children: [
+                          DisplayText(label,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: 11, color: colors.muted)),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: ReferenceMoneyText(value,
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: color)))
+                        ])));
+            // Tapping the card opens the goal, like a budget item.
+            return InkWell(
+                key: ValueKey('goal-card-${g['id']}'),
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => goalForm(g),
+                child: Container(
                 margin: const EdgeInsets.only(top: 12),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                     color: colors.surface,
-                    border:
-                        Border.all(color: done ? colors.income : colors.border),
+                    // The same ring as an account card.
+                    border: Border.all(color: ReferenceStyle.line(context)),
                     borderRadius: BorderRadius.circular(14)),
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      LayoutBuilder(
-                          builder: (context, box) => Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                        width: box.maxWidth > 300
-                                            ? box.maxWidth - 210
-                                            : box.maxWidth,
-                                        child: DisplayText(
-                                            '${done ? '✅ ' : ''}${g['name'] ?? g['n']}',
-                                            style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w700))),
-                                    Wrap(spacing: 4, runSpacing: 4, children: [
-                                      ReferenceChoice(
-                                          fontSize: 12,
-                                          weight: FontWeight.w600,
-                                          selected: true,
-                                          label: w.goalLinked(g)
-                                              ? tr('تعديل التوزيع',
-                                                  'Edit distribution')
-                                              : tr('+ تخصيص', '+ Allocate'),
-                                          onTap: () => w.goalLinked(g)
-                                              ? goalDistribution(focus: g['id'])
-                                              : allocateForm(g)),
-                                      ReferenceChoice(
-                                          fontSize: 12,
-                                          foregroundColor: colors.text,
-                                          label: tr('تعديل', 'Edit'),
-                                          onTap: () => goalForm(g)),
-                                      ReferenceChoice(
-                                          fontSize: 12,
-                                          foregroundColor: colors.expense,
-                                          backgroundColor: colors.expenseSoft,
-                                          label: tr('حذف', 'Delete'),
-                                          onTap: () async {
-                                            if (await confirm(
-                                                tr('حذف الهدف؟',
-                                                    'Delete goal?'),
-                                                '${g['name']}'))
-                                              await change(() => w.commitGoals(w
-                                                  .list('goals')
-                                                  .where(
-                                                      (x) => x['id'] != g['id'])
-                                                  .toList()));
-                                          })
-                                    ])
-                                  ])),
-                      Container(
-                          margin: const EdgeInsets.symmetric(vertical: 8),
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 5, horizontal: 8),
-                          decoration: BoxDecoration(
-                              color: colors.primarySoft,
-                              borderRadius: BorderRadius.circular(8)),
-                          child: DisplayText(
-                              w.goalLinked(g)
-                                  ? '${tr('مرتبط بالمدخرات الفعلية', 'Linked to actual savings')} · ${n(g['allocationShare']) / 100}%'
-                                  : tr('تخصيص يدوي ثابت',
-                                      'Fixed manual allocation'),
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.6,
-                                  color: colors.primary))),
-                      note(
-                          '${tr('عملة الهدف', 'Goal currency')}: ${symbol(g['cur'])}${validDate(g['date']) ? ' · ${DateFormat('dd/MM/yyyy').format(DateTime.parse(g['date']))}' : ''}'),
-                      const SizedBox(height: 10),
-                      Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                                child: tile(
-                                    tr('المبلغ المخصص', 'Allocated amount'),
-                                    money(saved, g['cur']))),
-                            const SizedBox(width: 8),
-                            Expanded(
-                                child: tile(tr('المستهدف', 'Target'),
-                                    money(target, g['cur'])))
-                          ]),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                          borderRadius: BorderRadius.circular(5),
-                          child: ReferenceProgress(
-                              value: (n(progress) / 100).clamp(0.0, 1.0),
-                              minHeight: 10,
-                              backgroundColor: colors.color('s3'))),
-                      const SizedBox(height: 8),
                       Row(children: [
+                        Container(
+                            width: 42,
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                                color: colors.primarySoft,
+                                borderRadius: BorderRadius.circular(12)),
+                            child: Text(walletIconText(goalIcon(g)),
+                                style: const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w400))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              DisplayText(
+                                  '${done ? '✅ ' : ''}${g['name'] ?? g['n']}',
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700)),
+                              if (validDate(g['date']))
+                                DisplayText(
+                                    '📅 ${DateFormat('dd/MM/yyyy').format(DateTime.parse(g['date']))}',
+                                    style: TextStyle(
+                                        fontSize: 11, color: colors.muted))
+                            ])),
+                        if (!w.goalLinked(g))
+                          ReferenceChoice(
+                              fontSize: 12,
+                              weight: FontWeight.w600,
+                              selected: true,
+                              label: tr('+ تخصيص', '+ Allocate'),
+                              onTap: () => allocateForm(g))
+                      ]),
+                      const SizedBox(height: 12),
+                      Row(children: [
+                        Expanded(
+                            child: ClipRRect(
+                                borderRadius: BorderRadius.circular(5),
+                                child: ReferenceProgress(
+                                    value:
+                                        (n(progress) / 100).clamp(0.0, 1.0),
+                                    minHeight: 10,
+                                    backgroundColor: colors.color('s3')))),
+                        const SizedBox(width: 10),
                         DisplayText(
                             progress == null ? '—' : '${progress.round()}%',
-                            style: const TextStyle(fontSize: 12)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                            child: ReferenceMoneyText(
-                                done
-                                    ? tr('هدف مكتمل', 'Goal complete')
-                                    : '${tr('متبقٍ', 'Remaining')} ${money(remaining, g['cur'])}',
-                                textAlign: TextAlign.end,
-                                style: const TextStyle(fontSize: 12)))
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: done ? colors.income : colors.primary))
                       ]),
-                      if (monthly != null && monthly > 0) ...[
-                        const SizedBox(height: 8),
-                        ReferenceMoneyText(
-                            '${tr('ادخار شهري مطلوب', 'Required monthly saving')}: ${money(monthly, g['cur'])}',
-                            style: TextStyle(fontSize: 12, color: colors.muted))
+                      const SizedBox(height: 12),
+                      Row(children: [
+                        figure(tr('المخصص', 'Allocated'),
+                            money(saved, g['cur']),
+                            color: colors.primary),
+                        const SizedBox(width: 6),
+                        figure(tr('المستهدف', 'Target'),
+                            money(target, g['cur'])),
+                        const SizedBox(width: 6),
+                        figure(tr('المتبقي', 'Remaining'),
+                            done
+                                ? tr('مكتمل', 'Complete')
+                                : money(remaining, g['cur']),
+                            color: done ? colors.income : null)
+                      ]),
+                      // With a target date: what to save each month to reach it.
+                      if (monthly != null &&
+                          monthly > 0 &&
+                          '${g['date']}'.compareTo(today) >= 0) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                            key: ValueKey('goal-monthly-${g['id']}'),
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 8, horizontal: 10),
+                            decoration: BoxDecoration(
+                                color: colors.primarySoft,
+                                borderRadius: BorderRadius.circular(10)),
+                            child: Row(children: [
+                              Expanded(
+                                  child: DisplayText(
+                                      '${tr('ادخار شهري مطلوب', 'Required monthly saving')} · ${en ? (months == 1 ? '1 month left' : '$months months left') : months == 1 ? 'متبقٍ شهر واحد' : months == 2 ? 'متبقٍ شهران' : months! <= 10 ? 'متبقٍ $months أشهر' : 'متبقٍ $months شهرًا'}',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.primary))),
+                              ReferenceMoneyText(money(monthly, g['cur']),
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: colors.primary))
+                            ]))
                       ],
                       if (validDate(g['date']) &&
                           '${g['date']}'.compareTo(today) < 0 &&
@@ -253,7 +315,7 @@ extension _GoalsGoldPageSections on _HomeState {
                             style:
                                 TextStyle(fontSize: 14, color: colors.expense)),
                       if ('${g['note'] ?? ''}'.isNotEmpty) note('${g['note']}')
-                    ]));
+                    ])));
           }),
         if (list.isEmpty)
           empty('أضف هدفًا ثم اختر تخصيصًا يدويًا أو اربطه بالمدخرات الفعلية.',
@@ -414,24 +476,11 @@ extension _GoalsGoldPageSections on _HomeState {
                       Container(
                           width: 44,
                           height: 44,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
                               color: colors.goldSoft,
                               borderRadius: BorderRadius.circular(12)),
-                          child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                DisplayText('${n(lot['k']).toInt()}',
-                                    style: TextStyle(
-                                        fontSize: 16,
-                                        height: 1.05,
-                                        fontWeight: FontWeight.w700,
-                                        color: colors.gold)),
-                                DisplayText(tr('عيار', 'Karat'),
-                                    style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: colors.gold))
-                              ])),
+                          child: GoldPieceIcon('${lot['n'] ?? ''}', size: 32)),
                       const SizedBox(width: 10),
                       Expanded(
                           child: Column(
@@ -441,13 +490,13 @@ extension _GoalsGoldPageSections on _HomeState {
                                 style: const TextStyle(
                                     fontSize: 14, fontWeight: FontWeight.w700)),
                             DisplayText(
-                                '${weight(w.remainingGold(lot))} ${tr('جم', 'g')} · ${DateFormat('dd/MM/yyyy').format(DateTime.parse(lot['d']))}',
+                                '${weight(w.remainingGold(lot))} ${tr('جم', 'g')} · ${tr('عيار', 'Karat')} ${n(lot['k']).toInt()}',
                                 style: TextStyle(
-                                    fontSize: 11.5, color: colors.muted)),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.gold)),
                             ReferenceMoneyText(
-                                lotCost == null
-                                    ? tr('بدون سعر شراء', 'No purchase price')
-                                    : '${tr('التكلفة', 'Cost')} ${money(lotCost)}',
+                                '${lotCost == null ? tr('بدون سعر شراء', 'No purchase price') : '${tr('التكلفة', 'Cost')} ${money(lotCost)}'} · ${DateFormat('dd/MM/yyyy').format(DateTime.parse(lot['d']))}',
                                 style: TextStyle(
                                     fontSize: 11.5, color: colors.muted))
                           ])),
@@ -547,13 +596,12 @@ extension _GoalsGoldPageSections on _HomeState {
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Container(
-              padding: const EdgeInsets.all(12),
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                   color: p.goldSoft, borderRadius: BorderRadius.circular(14)),
-              child: DisplayText(
-                  '${formatEntryValue(karat)} ${tr('عيار', 'K')}',
-                  style:
-                      TextStyle(color: p.gold, fontWeight: FontWeight.w800))),
+              child: GoldPieceIcon('${lot['n'] ?? ''}', size: 40)),
           const SizedBox(width: 12),
           Expanded(
               child: Column(
@@ -562,6 +610,10 @@ extension _GoalsGoldPageSections on _HomeState {
                 DisplayText(goldLotName(lot),
                     style: const TextStyle(
                         fontSize: 18, fontWeight: FontWeight.w800)),
+                DisplayText(
+                    '${formatEntryValue(n(lot['g']))} ${tr('جم', 'g')} · ${tr('عيار', 'Karat')} ${formatEntryValue(karat)}',
+                    style: TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w700, color: p.gold)),
                 DisplayText(
                     '${tr('تاريخ الشراء', 'Purchase date')}: ${validDate(lot['d']) ? DateFormat('dd/MM/yyyy').format(DateTime.parse(lot['d'])) : '—'}',
                     style: TextStyle(fontSize: 12, color: p.muted))

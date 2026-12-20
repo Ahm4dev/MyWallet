@@ -19,6 +19,21 @@ extension _AccountsPageSections on _HomeState {
         total = known(() => w.accounts
             .where(w.liquid)
             .fold(0.0, (v, a) => v + w.toBase(w.balance(a), a['cur'])));
+    // Currency totals in the green card: largest value first (compared in
+    // the base currency), and a currency whose total is zero is not shown.
+    // Gold stays last, on its own line below.
+    double inBase(MapEntry<String, double> e) {
+      try {
+        return w.toBase(e.value, e.key);
+      } catch (_) {
+        return e.value;
+      }
+    }
+
+    final currencyTotals = totals.entries
+        .where((e) => e.value.abs() >= .005)
+        .toList()
+      ..sort((a, b) => inBase(b).compareTo(inBase(a)));
     final hasSavings = w.accounts.where(w.liquid).any((a) => w.reserved(a) > 0),
         hasCurrent = w.accounts
             .where(w.liquid)
@@ -54,10 +69,11 @@ extension _AccountsPageSections on _HomeState {
                           ? 'Total accounts and gold'
                           : 'Total accounts'),
                   total == null || gold == null ? '—' : money(total + gold)),
-            if (totals.length > 1)
+            if (totals.length > 1 && currencyTotals.isNotEmpty)
               Row(children: [
-                for (final e in totals.entries)
+                for (final e in currencyTotals)
                   Expanded(
+                      key: ValueKey('acc-hero-cur-${e.key}'),
                       child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: smallMetric('',
@@ -128,12 +144,13 @@ extension _AccountsPageSections on _HomeState {
                   if (grouped.length > 1)
                     Divider(height: 10, color: ReferenceStyle.line(context)),
                   if (group.value.any((a) => w.reserved(a) > 0))
+                    // Numbers only: the currency is in the group heading.
                     purposeTotals(
-                        fmt(
+                        plain(
                             group.value.fold(0.0,
                                 (v, a) => v + w.balance(a) - w.reserved(a)),
                             group.key),
-                        fmt(group.value.fold(0.0, (v, a) => v + w.reserved(a)),
+                        plain(group.value.fold(0.0, (v, a) => v + w.reserved(a)),
                             group.key)),
                   for (final a in group.value) accountPanel(a)
                 ]))
@@ -182,19 +199,23 @@ extension _AccountsPageSections on _HomeState {
             ]));
       });
 
-  Widget accountPanel(Data a) {
+  Widget accountPanel(Data a) => KeyedSubtree(
+      key: ValueKey('row-acc-${a['id']}'), child: _accountPanel(a));
+  Widget _accountPanel(Data a) {
     final bal = w.balance(a),
         reserved = w.reserved(a),
         first = '$monthNow-01',
         before =
             dateKey(DateTime.parse(first).subtract(const Duration(days: 1)));
     // Same figures for every account card, so one cash() call per build.
-    final flow = rows(w.cash(first, today, includeSavings: true)['rows'])
+    final flow = rows(w.cash(first, today,
+                includeSavings: true, incomePeriod: true)['rows'])
         .where((r) => r['a']['id'] == a['id'])
         .firstOrNull;
     final incoming = n(flow?['in']),
         outgoing = n(flow?['out']),
-        adjustments = n(flow?['adjust']);
+        adjustments = n(flow?['adjust']),
+        deferred = n(flow?['deferred']);
     final hasAdjustments = w.list('rcn').any((r) =>
             r['acc'] == a['id'] &&
             '${r['date']}'.compareTo(first) >= 0 &&
@@ -249,36 +270,44 @@ extension _AccountsPageSections on _HomeState {
                         ])
                   ]),
                   if (reserved > 0)
-                    purposeTotals(
-                        fmt(bal - reserved, a['cur']), fmt(reserved, a['cur'])),
+                    purposeTotals(plain(bal - reserved, a['cur']),
+                        plain(reserved, a['cur'])),
                   if (incoming + outgoing > 0) const SizedBox(height: 11),
                   if (incoming + outgoing > 0)
-                    ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: Row(children: [
-                          Expanded(
-                              flex: max(1, incoming.round()),
-                              child: Container(
-                                  height: 6,
-                                  color: ReferencePalette.of(context).income)),
-                          Expanded(
-                              flex: max(1, outgoing.round()),
-                              child: Container(
-                                  height: 6,
-                                  color: ReferencePalette.of(context).expense))
-                        ])),
+                    Row(children: [
+                          if (incoming > 0)
+                            Expanded(
+                                flex: max(1, incoming.round()),
+                                child: Container(
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                        color: ReferencePalette.of(context).income,
+                                        borderRadius: BorderRadius.circular(99)))),
+                          if (incoming > 0 && outgoing > 0)
+                            const SizedBox(width: 3),
+                          if (outgoing > 0)
+                            Expanded(
+                                flex: max(1, outgoing.round()),
+                                child: Container(
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                        color: ReferencePalette.of(context).expense,
+                                        borderRadius: BorderRadius.circular(99))))
+                        ]),
                   const SizedBox(height: 10),
                   Row(children: [
                     for (final pair in [
                       [
                         tr('بداية الشهر', 'Opening'),
-                        w.balance(a, before),
+                        flow == null ? w.balance(a, before) : n(flow['open']),
                         'open'
                       ],
                       [tr('مقبوضات', 'Receipts'), incoming, 'in'],
                       [tr('مدفوعات', 'Payments'), -outgoing, 'out'],
                       if (hasAdjustments)
-                        [tr('تسويات', 'Adjustments'), adjustments, 'adjust']
+                        [tr('تسويات', 'Adjustments'), adjustments, 'adjust'],
+                      if (deferred != 0)
+                        [tr('للشهر التالي', 'Next month'), deferred, 'deferred']
                     ])
                       Expanded(
                           child: InkWell(

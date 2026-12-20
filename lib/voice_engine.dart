@@ -1676,8 +1676,7 @@ class VoiceEngine {
           'cat': item['type'] == 'tr' ? '' : item['cat'],
           'date': item['date'],
           'note': item['note'] ?? '',
-          'tm':
-              '${walletClock().hour.toString().padLeft(2, '0')}:${walletClock().minute.toString().padLeft(2, '0')}'
+          'tm': nowTime()
         });
       }
       count++;

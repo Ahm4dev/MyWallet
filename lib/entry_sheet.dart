@@ -8,6 +8,8 @@ import 'reference_ui.dart';
 import 'reference_palette.dart';
 import 'number_pad.dart';
 import 'reference_forms.dart';
+import 'goal_templates.dart';
+import 'gold_piece.dart';
 
 enum EntryKind { goal, allocation, budget, gold, sale }
 
@@ -71,6 +73,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
     fixed = a?['fixed'] == true || a?['fixed'] == 1;
     if (kind == EntryKind.goal) {
       put('name', a?['name'] ?? a?['n']);
+      put('ic', a?['ic']);
       put('target', a == null ? '' : decimal(a['target']));
       put(
           'saved',
@@ -346,7 +349,9 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
             onTap: () => select(e.key),
             currency: name == 'cur',
             account: icons && e.key.isNotEmpty,
-            leading: name == 'cat'
+            leading: name == 'description'
+                ? GoldPieceIcon(e.key, size: 22)
+                : name == 'cat'
                 ? Text(
                     walletIconText(
                         '${w.list('cat').where((c) => c['t'] == 'out' && c['n'] == e.key).firstOrNull?['i'] ?? '📦'}'),
@@ -454,13 +459,38 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
     } catch (_) {}
   }
 
+  Widget goalTemplateChoice(GoalTemplate g) {
+    final icon = value('ic'),
+        selected = icon.isNotEmpty
+            ? g.icon == icon
+            : goalTemplateOf(value('name'))?.key == g.key;
+    return EntryChoice(
+        key: ValueKey('goal-template-${g.key}'),
+        label: g.name(widget.english),
+        selected: selected,
+        leading: Text(walletIconText(g.icon),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+        onTap: () => setState(() {
+              fields['ic']!.text = g.icon;
+              // A custom goal keeps the name the user typed, or starts empty.
+              if (g.key == 'custom') {
+                if (goalTemplates
+                    .any((x) => x.name(widget.english) == value('name').trim()))
+                  fields['name']!.clear();
+              } else {
+                fields['name']!.text = g.name(widget.english);
+              }
+            }));
+  }
+
+  bool get goalLocked =>
+      widget.initial != null && w.goalLinked(widget.initial!);
+
   List<Widget> goalFields() => [
-        DisplayText(
-            t('مجموع التخصيصات اليدوية والنسبية محدود بالمدخرات الفعلية؛ التخصيص لا ينقل أموالًا بين الحسابات.',
-                'Allocations are limited by actual savings and do not transfer money between accounts.'),
-            style: TextStyle(fontSize: 11, color: colors.muted, height: 1.5)),
-        label('اسم الهدف (مثال: صندوق الطوارئ)',
-            'Goal name (e.g. emergency fund)'),
+        label('اختر من الأهداف الجاهزة', 'Pick a ready-made goal'),
+        // A sideways strip, like every choice list in the app.
+        entryStrip([for (final g in goalTemplates) goalTemplateChoice(g)]),
+        label('اسم الهدف', 'Goal name'),
         input('name'),
         entryRow(context, t('العملة', 'Currency'), currencies()),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -477,17 +507,40 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                 label('المخصص له الآن', 'Currently allocated'),
-                input('saved',
-                    number: true,
-                    readOnly:
-                        widget.initial != null && w.goalLinked(widget.initial!))
+                // A linked goal's allocation follows the savings: shown, not
+                // typed.
+                goalLocked
+                    ? Container(
+                        key: const ValueKey('goal-saved-locked'),
+                        height: EntryMetrics(context).field,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                            color: colors.panel,
+                            borderRadius: BorderRadius.circular(10)),
+                        child: Row(children: [
+                          Icon(Icons.lock_outline,
+                              size: 16, color: colors.muted),
+                          const SizedBox(width: 6),
+                          Expanded(
+                              child: DisplayText(
+                                  widget.money(
+                                      w.goalSaved(widget.initial!) ?? 0,
+                                      currency),
+                                  textAlign: TextAlign.center,
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.muted)))
+                        ]))
+                    : input('saved', number: true)
               ]))
         ]),
-        if (widget.initial != null && w.goalLinked(widget.initial!))
+        if (goalLocked)
           DisplayText(
-              t('هذا الهدف مرتبط بالمدخرات الفعلية.',
-                  'This goal follows actual savings.'),
-              style: TextStyle(fontSize: 11, color: colors.muted)),
+              t('🔗 المخصص يتبع المدخرات المرتبطة ويتحدث تلقائيًا. لتغييره عدّل ربط المدخرات وتوزيعها.',
+                  '🔗 The allocation follows the linked savings. To change it, edit the savings links.'),
+              style: TextStyle(fontSize: 11, height: 1.5, color: colors.muted)),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
               child: Column(
@@ -594,19 +647,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
           price: value('price'),
           noPrice: noPrice);
     } catch (_) {}
-    final presets = <String, String>{
-      'سبيكة': 'Bar',
-      'جنيه ذهب': 'Gold coin',
-      'خاتم': 'Ring',
-      'دبلة': 'Wedding band',
-      'حلق': 'Earrings',
-      'سلسلة': 'Chain',
-      'أسورة': 'Bracelet',
-      'غويشة': 'Bangle',
-      'دلاية': 'Pendant',
-      'قلادة': 'Necklace',
-      'طقم': 'Set'
-    };
+    const presets = goldPiecePresets;
     final payers = {
       '': t('بدون خصم', 'No deduction'),
       for (final a in w.accounts.where((a) =>
@@ -664,16 +705,20 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
                     karat = int.parse(v);
                     if (value('cost').isNotEmpty) updateGoldTotal();
                   }))),
-      Row(children: [
-        Expanded(child: label('سعر الشراء', 'Purchase price')),
-        Flexible(
-            child: ReferenceChoice(
-                fontSize: 12,
+      // Label at the start, the switch at the end, like the rows above; on
+      // a narrow screen the switch moves under the label.
+      Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 4,
+          children: [
+            label('سعر الشراء', 'Purchase price'),
+            EntryChoice(
                 key: const Key('gold-no-price'),
                 label: t('بدون سعر شراء', 'Unknown purchase price'),
                 selected: noPrice,
-                onTap: () => setState(() => noPrice = !noPrice)))
-      ]),
+                onTap: () => setState(() => noPrice = !noPrice))
+          ]),
       IgnorePointer(
           ignoring: noPrice,
           child: Opacity(

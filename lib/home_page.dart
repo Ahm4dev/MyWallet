@@ -292,7 +292,7 @@ extension _HomePageSections on _HomeState {
   List<Widget> home() {
     final cm = monthNow,
         q = w.query('$cm-01', today),
-        cash = w.cash('$cm-01', today),
+        cash = w.cash('$cm-01', today, incomePeriod: true),
         current = DateTime.parse(today),
         count = DateTime(current.year, current.month + 1, 0).day,
         left = count - current.day + 1,
@@ -364,6 +364,7 @@ extension _HomePageSections on _HomeState {
           : available - budgetLeft;
       return ReferenceCard(
           hero: true,
+          feature: true,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -402,11 +403,15 @@ extension _HomePageSections on _HomeState {
                         w.accounts.any((a) => w.liquid(a) && w.reserved(a) > 0)
                             ? 0
                             : 8),
-                child: ReferenceMoneyText(visible(available),
+                child: CountUpMoney(
                     key: const ValueKey('home-hero-balance'),
+                    value: available,
+                    format: (v) => money(v),
+                    fallback: w.s['hide'] == 1 ? '••••••' : null,
                     style: const TextStyle(
-                        fontSize: 28,
-                        height: 1.25,
+                        fontSize: 32,
+                        height: 1.2,
+                        letterSpacing: -.3,
                         fontWeight: FontWeight.w800))),
             if (w.accounts.any((a) => w.liquid(a) && w.reserved(a) > 0))
               edgeRow(tr('المبالغ المجنبة للادخار', 'Reserved savings'), saved),
@@ -455,24 +460,8 @@ extension _HomePageSections on _HomeState {
                 [tr('متبقي الموازنة', 'Budget left'), budgetLeft]
               ]) ...[
                 Expanded(
-                    child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 8, horizontal: 6),
-                        decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(12)),
-                        child: Column(children: [
-                          DisplayText(pair[0] as String,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.55,
-                                  color: Colors.white.withValues(alpha: .85))),
-                          ReferenceMoneyText(visible(pair[1]),
-                              style: const TextStyle(
-                                  fontSize: 12.5,
-                                  height: 1.35,
-                                  fontWeight: FontWeight.w700))
-                        ]))),
+                    child: HeroStatTile(pair[0] as String, visible(pair[1]),
+                        kind: HeroStatTile.kindOf(pair[0] as String))),
                 if (pair[0] != tr('متبقي الموازنة', 'Budget left'))
                   const SizedBox(width: 8)
               ]
@@ -659,56 +648,220 @@ extension _HomePageSections on _HomeState {
     ];
   }
 
-  List<Widget> more() => [
-        ReferenceCard(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-            child: Column(children: [
-              moreRow(
-                  '🗓️',
-                  tr('المقدم والمستحق', 'Prepaid and accrued'),
-                  tr('تمويل واستهلاك وتسوية',
-                      'Funding, recognition and settlement'),
-                  () => openDynamic(
-                      tr('المقدم والمستحق', 'Prepaid and accrued'),
-                      prepaidPage)),
-              moreRow(
-                  '🤝',
-                  tr('الحقوق والالتزامات', 'Receivables & payables'),
-                  tr('السلف والاستلام والسداد',
-                      'Loans, receipts and repayment'),
-                  () => openDynamic(tr('الحقوق والالتزامات', 'Receivables & payables'),
-                      referenceDebts)),
-              moreRow(
-                  '⚖️',
-                  tr('تسويات الأرصدة', 'Balance adjustments'),
-                  tr('مطابقة أرصدة البنك والنقد',
-                      'Reconcile bank and cash balances'),
-                  () => openDynamic(tr('تسويات الأرصدة', 'Balance adjustments'),
-                      reconciliationPage)),
-              moreRow(
-                  '🔁',
-                  tr('الحركات المتكررة', 'Recurring transactions'),
-                  tr('رواتب واشتراكات دورية',
-                      'Recurring salaries and subscriptions'),
-                  () => openDynamic(
-                      tr('الحركات المتكررة', 'Recurring transactions'),
-                      recurringPage)),
-              moreRow(
-                  '✅',
-                  tr('المهام والملاحظات', 'Tasks and notes'),
-                  '${w.list('tasks').where((t) => n(t['d']) == 0).length} ${tr('مهمة مفتوحة', 'open tasks')} · ${w.list('notes').length} ${tr('ملاحظة', 'notes')}',
-                  () => openDynamic(
-                      tr('المهام والملاحظات', 'Tasks and notes'), notesHub,
-                      onSwipe: notesSwipe)),
-              moreRow(
-                  '⚙️',
-                  tr('الإعدادات', 'Settings'),
-                  tr('اللغة والمظهر والخصوصية والنسخ الاحتياطي',
-                      'Language, appearance, privacy and backups'),
-                  () => openDynamic(tr('الإعدادات', 'Settings'), settingsPage),
-                  divider: false)
-            ]))
-      ];
+  /// The More tab: the app card, the tools as tiles, then every setting
+  /// (they used to sit one level deeper, behind a Settings row).
+  List<Widget> more() {
+    final palette = ReferencePalette.of(context);
+    final tools = <List<dynamic>>[
+      [
+        '🗓️',
+        tr('المقدم والمستحق', 'Prepaid and accrued'),
+        tr('تمويل واستهلاك وتسوية', 'Funding, recognition and settlement'),
+        () => openDynamic(
+            tr('المقدم والمستحق', 'Prepaid and accrued'), prepaidPage)
+      ],
+      [
+        '🤝',
+        tr('الحقوق والالتزامات', 'Receivables & payables'),
+        tr('السلف والاستلام والسداد', 'Loans, receipts and repayment'),
+        () => openDynamic(
+            tr('الحقوق والالتزامات', 'Receivables & payables'), referenceDebts)
+      ],
+      [
+        '⚖️',
+        tr('تسويات الأرصدة', 'Balance adjustments'),
+        tr('مطابقة أرصدة البنك والنقد', 'Reconcile bank and cash balances'),
+        () => openDynamic(
+            tr('تسويات الأرصدة', 'Balance adjustments'), reconciliationPage)
+      ],
+      [
+        '🔁',
+        tr('الحركات المتكررة', 'Recurring transactions'),
+        tr('رواتب واشتراكات دورية', 'Recurring salaries and subscriptions'),
+        () => openDynamic(
+            tr('الحركات المتكررة', 'Recurring transactions'), recurringPage)
+      ],
+    ];
+    Widget heading(String text) => Padding(
+        padding: const EdgeInsetsDirectional.only(start: 4, top: 6, bottom: 8),
+        child: DisplayText(text,
+            style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: palette.muted)));
+    final backup = autoBackupSettings(w), last = n(backup['last']);
+    final backupNote = !autoBackupEnabled(w)
+        ? tr('Excel · JSON · النسخ التلقائي غير مفعّل',
+            'Excel · JSON · automatic backup off')
+        : last > 0
+            ? '${tr('آخر نسخة', 'Last backup')}: ${DateFormat(en ? 'd MMM, HH:mm' : 'd MMM، HH:mm', en ? 'en' : 'ar').format(DateTime.fromMillisecondsSinceEpoch(last.toInt()))}'
+            : tr('Excel · JSON · لا توجد نسخة بعد', 'Excel · JSON · no backup yet');
+    return [
+      // App card (was the top of the Settings page).
+      ReferenceCard(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+          child: Row(children: [
+            Container(
+                width: 48,
+                height: 48,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: palette.primarySoft,
+                    borderRadius: BorderRadius.circular(14)),
+                child: const DisplayText('💳', style: TextStyle(fontSize: 24))),
+            const SizedBox(width: 12),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  const DisplayText('MyWallet',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  DisplayText(
+                      'v$appVersion · ${symbol(w.base)} · ${en ? 'English' : 'العربية'}',
+                      style: TextStyle(fontSize: 12, color: palette.muted))
+                ]))
+          ])),
+      heading(tr('الأدوات', 'Tools')),
+      for (var i = 0; i < tools.length; i += 2)
+        Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: IntrinsicHeight(
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  for (var j = i; j < i + 2 && j < tools.length; j++) ...[
+                    if (j > i) const SizedBox(width: 10),
+                    Expanded(
+                        child: moreTile(tools[j][0] as String,
+                            tools[j][1] as String, tools[j][2] as String,
+                            tools[j][3] as VoidCallback))
+                  ]
+                ]))),
+      ReferenceCard(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+          child: moreRow(
+              '✅',
+              tr('المهام والملاحظات', 'Tasks and notes'),
+              '${w.list('tasks').where((t) => n(t['d']) == 0).length} ${tr('مهمة مفتوحة', 'open tasks')} · ${w.list('notes').length} ${tr('ملاحظة', 'notes')}',
+              () => openDynamic(tr('المهام والملاحظات', 'Tasks and notes'),
+                  notesHub,
+                  onSwipe: notesSwipe),
+              divider: false)),
+      heading(tr('الإعدادات', 'Settings')),
+      ReferenceCard(
+          key: const ValueKey('more-settings'),
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+          child: Column(children: [
+            moreRow(
+                '🌐',
+                tr('اللغة والمظهر', 'Language and appearance'),
+                '${en ? 'English' : 'العربية'} · ${tr({
+                      'auto': 'تلقائي',
+                      'light': 'فاتح',
+                      'dark': 'داكن'
+                    }[w.s['theme']] ?? 'تلقائي', '${w.s['theme']}')}',
+                () => openDynamic(tr('اللغة والمظهر', 'Language and appearance'),
+                    referenceAppearance)),
+            moreRow(
+                '🏠',
+                tr('تخصيص الصفحة الرئيسية', 'Customize home'),
+                '${rows(w.s['home']).where((c) => c['on'] != 0).length}/${rows(w.s['home']).length} ${tr('كروت ظاهرة', 'visible cards')}',
+                () => openDynamic(tr('تخصيص الصفحة الرئيسية', 'Customize home'),
+                    referenceHomeSettings)),
+            moreRow(
+                '💱',
+                tr('العملات والأسعار', 'Currencies and prices'),
+                '${symbol(w.base)} · ${tr('تحديث يدوي أو تلقائي', 'Manual or automatic updates')}',
+                () => openDynamic(tr('العملات والأسعار', 'Currencies and prices'),
+                    referenceCurrencies)),
+            moreRow(
+                '🎤',
+                tr('الإدخال الصوتي', 'Voice input'),
+                tr('إعدادات التعرف على الكلام', 'Speech recognition settings'),
+                () => openDynamic(
+                    tr('الإدخال الصوتي', 'Voice input'), referenceVoice)),
+            moreRow(
+                '🔒',
+                tr('الأمان والخصوصية', 'Security and privacy'),
+                widget.app.security['hash'] == null
+                    ? tr('القفل غير مفعّل', 'Lock disabled')
+                    : tr('القفل مفعّل', 'Lock enabled'),
+                () => openDynamic(tr('الأمان والخصوصية', 'Security and privacy'),
+                    referenceSecurity)),
+            moreRow(
+                '🏷️',
+                tr('التصنيفات', 'Categories'),
+                '${w.list('cat').length} ${tr('تصنيف', 'categories')}',
+                () => openDynamic(
+                    tr('التصنيفات', 'Categories'), referenceCategories)),
+            moreRow(
+                '💾',
+                tr('النسخ الاحتياطي', 'Backups'),
+                backupNote,
+                () => openDynamic(
+                    tr('النسخ الاحتياطي', 'Backups'), referenceBackups),
+                divider: false)
+          ]))
+    ];
+  }
+
+  /// Opens the settings: they now live on the More tab.
+  void showSettings() => refreshView(() {
+        tab = 5;
+        detail = null;
+      });
+
+  Widget moreTile(
+      String icon, String title, String subtitle, VoidCallback onTap) {
+    final palette = ReferencePalette.of(context);
+    return Material(
+        color: palette.surface,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: palette.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                          width: 46,
+                          height: 46,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                  begin: AlignmentDirectional.topStart,
+                                  end: AlignmentDirectional.bottomEnd,
+                                  colors: [
+                                    palette.primarySoft,
+                                    palette.primarySoft.withValues(alpha: .55)
+                                  ]),
+                              borderRadius: BorderRadius.circular(14)),
+                          child: DisplayText(icon,
+                              style: const TextStyle(
+                                  fontSize: 22, fontWeight: FontWeight.w600))),
+                      const SizedBox(height: 10),
+                      DisplayText(title,
+                          style: const TextStyle(
+                              fontSize: 14.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      DisplayText(subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.muted))
+                    ]))));
+  }
 
   Widget moreRow(String icon, String title, String subtitle, VoidCallback onTap,
           {bool divider = true}) =>
@@ -823,7 +976,7 @@ extension _HomePageSections on _HomeState {
                   detail = null;
                 });
               } else if (target == 'set') {
-                openDynamic(tr('الإعدادات', 'Settings'), settingsPage);
+                showSettings();
               } else if (target == 'alr') {
                 openDynamic(tr('الإشعارات', 'Notifications'), notifications);
               }

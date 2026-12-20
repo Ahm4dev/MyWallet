@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'zero_display.dart';
 import 'package:material_ui/material_ui.dart';
 import 'engine.dart';
@@ -53,6 +54,7 @@ class _TransactionFiltersState extends State<TransactionFilters> {
 
   @override
   void dispose() {
+    _typing?.cancel();
     for (final c in controllers.values) c.dispose();
     super.dispose();
   }
@@ -106,7 +108,9 @@ class _TransactionFiltersState extends State<TransactionFilters> {
           keyboardType: numeric && widget.inline
               ? const TextInputType.numberWithOptions(decimal: true)
               : null,
-          onChanged: widget.inline ? (_) => emit() : null,
+          onChanged: widget.inline
+              ? (_) => key == 'query' ? emitSoon() : emit()
+              : null,
           maxLength: key == 'query' ? 200 : null,
           style: const TextStyle(fontSize: 14, height: 1.4),
           decoration: InputDecoration(
@@ -157,8 +161,20 @@ class _TransactionFiltersState extends State<TransactionFilters> {
     }
   }
 
+  Timer? _typing;
+
+  /// Search text is applied a moment after typing stops, so the whole
+  /// list is not filtered again on every letter.
+  void emitSoon() {
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) emit();
+    });
+  }
+
   /// Inline mode: validate and hand the current values to the page.
   void emit() {
+    _typing?.cancel();
     if (!widget.inline) return;
     final next = {...values};
     for (final e in controllers.entries) next[e.key] = e.value.text.trim();

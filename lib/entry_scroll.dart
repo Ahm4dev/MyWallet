@@ -51,6 +51,10 @@ class _EntryDrag extends ChangeNotifier {
 class EntrySheetDrag extends StatefulWidget {
   final Widget child;
   const EntrySheetDrag({super.key, required this.child});
+
+  /// Whether [context] is inside an entry sheet that is dragged down to close.
+  static bool hosts(BuildContext context) =>
+      context.findAncestorStateOfType<_EntrySheetDragState>() != null;
   @override
   State<EntrySheetDrag> createState() => _EntrySheetDragState();
 }

@@ -1,3 +1,4 @@
+import 'entry_scroll.dart';
 import 'package:material_ui/material_ui.dart';
 import 'reference_palette.dart';
 import 'engine.dart';
@@ -55,11 +56,16 @@ class ReferenceNumberPad extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = ReferencePalette.of(context), m = EntryMetrics(context);
     final result = value == null ? null : entryCalcPreview(value!);
+    // Inside an entry sheet the pad moves with the sheet: one drag down
+    // closes both. Elsewhere a drag down only hides the pad.
+    final sheet = EntrySheetDrag.hosts(context);
     return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) > 100) onDone();
-        },
+        onVerticalDragEnd: sheet
+            ? null
+            : (d) {
+                if ((d.primaryVelocity ?? 0) > 100) onDone();
+              },
         child: Directionality(
             textDirection: TextDirection.ltr,
             child: Padding(

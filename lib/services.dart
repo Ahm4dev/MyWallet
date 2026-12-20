@@ -10,13 +10,14 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'engine.dart';
+import 'alerts.dart';
 import 'debt_plan.dart';
 import 'excel_wallet.dart';
 import 'entry_rules.dart';
 import 'backup_crypto.dart';
 
 /// Single source for the version shown in the app and written to backups.
-const appVersion = '3.0.64';
+const appVersion = '3.0.91';
 
 /// Logs an error that is intentionally not shown to the user.
 void logQuiet(String where, Object error) {
@@ -526,17 +527,61 @@ class Reminders {
             android: AndroidInitializationSettings('@mipmap/ic_launcher')));
   }
 
-  static Future<void> sync(Wallet w) async {
+  /// System reminders for unfinished tasks as their time approaches: the
+  /// evening before (20:00), an hour before a timed task, and at the time
+  /// itself (09:00 for a task with a date only).
+  static List<MapEntry<Data, DateTime>> taskReminders(Wallet w,
+      [DateTime? now]) {
+    final at = now ?? DateTime.now(), english = w.s['lang'] == 'en';
     final due = <MapEntry<Data, DateTime>>[];
     for (final t in w
         .list('tasks')
         .where((t) => n(t['d']) == 0 && validDate(t['due']))) {
-      final time = '${t['tm'] ?? '09:00'}';
+      final time = '${t['tm'] ?? ''}', timed = time.isNotEmpty;
       final d =
-          DateTime.tryParse('${t['due']}T${time.isEmpty ? '09:00' : time}:00');
-      if (d == null || !d.isAfter(DateTime.now())) continue;
-      due.add(MapEntry(t, d));
+          DateTime.tryParse('${t['due']}T${timed ? time : '09:00'}:00');
+      if (d == null || !d.isAfter(at)) continue;
+      final title = '${t['t']}', clock = timed ? ' · $time' : '';
+      final eve = DateTime.parse('${t['due']}')
+          .subtract(const Duration(days: 1))
+          .add(const Duration(hours: 20));
+      if (eve.isAfter(at)) {
+        due.add(MapEntry({
+          't': english
+              ? '🔔 Task tomorrow: $title$clock'
+              : '🔔 مهمة غدًا: $title$clock',
+          'ch': 'task'
+        }, eve));
+      }
+      final hour = d.subtract(const Duration(hours: 1));
+      if (timed && hour.isAfter(at)) {
+        due.add(MapEntry({
+          't': english
+              ? '⏰ In an hour: $title ($time)'
+              : '⏰ بعد ساعة: $title ($time)',
+          'ch': 'task'
+        }, hour));
+      }
+      due.add(MapEntry({
+        't': english
+            ? '📌 Task due now: $title$clock'
+            : '📌 حان موعد المهمة: $title$clock',
+        'ch': 'task'
+      }, d));
     }
+    return due;
+  }
+
+  static Future<void> _permission() async {
+    if (_asked) return;
+    _asked = true;
+    final android = plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+  }
+
+  static Future<void> sync(Wallet w) async {
+    final due = taskReminders(w);
     // Debts: a reminder at 9:00 two days before the due date (or on the due
     // day itself when that is already closer).
     final english = w.s['lang'] == 'en';
@@ -589,13 +634,9 @@ class Reminders {
       }, at));
     }
     due.sort((a, b) => a.value.compareTo(b.value));
-    if (due.isNotEmpty && !_asked) {
-      _asked = true;
-      final android = plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      await android?.requestNotificationsPermission();
-    }
-    await plugin.cancelAll();
+    if (due.isNotEmpty) await _permission();
+    // Only the scheduled ones: alerts already in the notification shade stay.
+    await plugin.cancelAllPendingNotifications();
     var i = 1;
     for (final e in due.take(maxScheduled)) {
       await plugin.zonedSchedule(
@@ -613,6 +654,96 @@ class Reminders {
                       'wallet_tasks', 'المهام / Tasks',
                       importance: Importance.high, priority: Priority.high)),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
+  /// Whether app alerts are also posted to the Android notification shade
+  /// (on unless turned off in settings).
+  static bool pushEnabled(Wallet w) => w.s['pushAlerts'] != false;
+
+  /// Alerts that have their own scheduled reminder (tasks due today or
+  /// tomorrow, debts due soon) are not posted twice.
+  static bool scheduledAlert(String key) =>
+      ['tkd:', 'tks:', 'dsoon:', 'dinst:'].any(key.startsWith);
+
+  /// Unread alerts not posted before, most urgent first, at most [limit].
+  static List<Data> alertsToPush(Wallet w, Set<String> pushed,
+      {int limit = 5}) {
+    final read = w.s['al']?['r'] ?? {};
+    final rank = {'danger': 0, 'warn': 1, 'info': 2, 'ok': 3};
+    final fresh = w
+        .visibleAlerts()
+        .where((a) =>
+            read[a['k']] != 1 &&
+            !pushed.contains('${a['k']}') &&
+            !scheduledAlert('${a['k']}'))
+        .toList()
+      ..sort((a, b) => (rank[a['lv']] ?? 2).compareTo(rank[b['lv']] ?? 2));
+    return fresh.take(limit).toList();
+  }
+
+  static Set<String>? _pushed;
+  static final _cleared = <String>{};
+  static Future<void> _pushing = Future.value();
+
+  /// Shade notification id of an alert (scheduled reminders use 1–400).
+  static int alertId(String key) => 100000 + (key.hashCode & 0xFFFFF);
+
+  /// Posts new unread app alerts to the Android notification shade, and
+  /// removes from the shade the ones read or cleared in the app. The keys
+  /// already posted are kept on this device only (not in the wallet).
+  static Future<void> pushAlerts(Wallet w) =>
+      _pushing = _pushing.then((_) => _push(w)).catchError((Object e) {
+        logQuiet('pushAlerts', e);
+      });
+
+  static Future<void> _push(Wallet w) async {
+    final file = File(
+        '${(await getApplicationSupportDirectory()).path}/pushed_alerts.json');
+    if (_pushed == null) {
+      try {
+        _pushed = await file.exists()
+            ? {...(jsonDecode(await file.readAsString()) as List).map((e) => '$e')}
+            : <String>{};
+      } catch (_) {
+        _pushed = <String>{};
+      }
+    }
+    final pushed = _pushed!, before = {...pushed};
+    final read = w.s['al']?['r'] ?? {};
+    final current = {for (final a in w.visibleAlerts()) '${a['k']}'};
+    // Read, cleared or resolved: off the shade, and forgotten once gone so
+    // the same alert is posted again if it comes back.
+    for (final k in pushed.toList()) {
+      if ((!current.contains(k) || read[k] == 1) && _cleared.add(k)) {
+        await plugin.cancel(id: alertId(k));
+      }
+      if (!current.contains(k)) {
+        pushed.remove(k);
+        _cleared.remove(k);
+      }
+    }
+    if (pushEnabled(w)) {
+      final fresh = alertsToPush(w, pushed);
+      if (fresh.isNotEmpty) await _permission();
+      for (final a in fresh) {
+        await plugin.show(
+            id: alertId('${a['k']}'),
+            title: 'MyWallet',
+            body: '${a['ic']} ${a['x']}',
+            notificationDetails: const NotificationDetails(
+                android: AndroidNotificationDetails(
+                    'wallet_alerts', 'التنبيهات / Alerts',
+                    importance: Importance.high,
+                    priority: Priority.high,
+                    visibility: NotificationVisibility.private)));
+      }
+      // Everything unread now counts as posted (beyond the limit too), so
+      // a backlog never floods the shade later.
+      pushed.addAll(current.where((k) => read[k] != 1));
+    }
+    if (pushed.length != before.length || !pushed.containsAll(before)) {
+      await file.writeAsString(jsonEncode(pushed.toList()));
     }
   }
 }

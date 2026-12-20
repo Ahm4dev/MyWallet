@@ -42,7 +42,7 @@ void main(List<String> args) {
         throw StateError('expected ${x['error']}; actual $error');
       if (error == null)
         for (final k in ['accs', 'tx', 'rcn', 'cat'])
-          compare(canonical(w.s[k]), canonical(x['expected'][k]),
+          compare(canonical(w.s[k]), canonical(automaticTime(k, x['expected'][k])),
               '${x['name']}.$k');
       passed++;
       print('PASS ${x['name']}');
@@ -55,3 +55,14 @@ void main(List<String> args) {
   print('$passed passed; $failed failed');
   if (failed > 0) exitCode = 1;
 }
+
+/// Since 3.0.65 automatic postings (prepaid installments) carry the time
+/// they were posted, where the original posted them at 00:00.
+Object? automaticTime(String key, Object? rows) => key != 'tx' || rows is! List
+    ? rows
+    : [
+        for (final t in rows)
+          t is Map && t['amortId'] != null && t['tm'] == '00:00'
+              ? {...t, 'tm': nowTime()}
+              : t
+      ];

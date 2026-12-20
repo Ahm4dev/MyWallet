@@ -101,9 +101,18 @@ extension WalletAlerts on Wallet {
               go: 'sav', level: 'info');
       }
     }
+    final tomorrow =
+        dateKey(DateTime.parse(today).add(const Duration(days: 1)));
     for (final task in list('tasks')) {
       if (n(task['d']) != 0 || !validDate(task['due'])) continue;
       final due = '${task['due']}';
+      // An unfinished task due tomorrow: a heads-up before the day comes.
+      if (due == tomorrow) {
+        add('tks:${task['id']}:$due', '🔔',
+            '${tr('مهمة غدًا', 'Task tomorrow')}: ${task['t']}${'${task['tm'] ?? ''}'.isNotEmpty ? ' · ${task['tm']}' : ''}',
+            level: 'info', screen: 'notes');
+        continue;
+      }
       if (due.compareTo(today) < 0) {
         add('tko:${task['id']}:$due', '⏰',
             '${tr('مهمة متأخرة', 'Overdue task')}: ${task['t']} ($due)',

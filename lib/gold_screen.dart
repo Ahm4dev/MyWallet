@@ -271,23 +271,17 @@ class _GoldScreenState extends State<GoldScreen> {
       padding: const EdgeInsets.only(bottom: 10),
       child: DisplayText(label,
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)));
-  Widget metric(String label, String value, {Color? color}) => Expanded(
-      child: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-              color: ReferenceStyle.panel(context),
-              borderRadius: BorderRadius.circular(10)),
-          child: Column(children: [
-            DisplayText(label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 11.2, color: ReferencePalette.of(context).muted)),
-            DisplayText(value,
-                textAlign: TextAlign.center,
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.w700, color: color))
-          ])));
+  Widget metric(String label, String value, {Color? color}) =>
+      indicatorBox(label, value, '', color: color, compact: true);
+
+  /// Tiles side by side with equal gaps and the height of the tallest.
+  Widget tileRow(List<Widget> tiles) => IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var i = 0; i < tiles.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: tiles[i])
+        ]
+      ]));
   Widget pair(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(children: [
@@ -582,26 +576,38 @@ class _GoldScreenState extends State<GoldScreen> {
             style: TextStyle(
                 fontSize: 16, fontWeight: FontWeight.w700, color: color))
       ]));
+  /// One tile of the analysis cards: the label at the top, the value in a
+  /// slot of fixed height (one line, scaled down if needed) and the
+  /// description at the bottom, so tiles in a row line up.
   Widget indicatorBox(String label, String value, String description,
-      {Color? color, bool word = false, double? rsi}) {
+      {Color? color, bool word = false, double? rsi, bool compact = false}) {
     final colors = ReferencePalette.of(context);
     return Container(
-        constraints: const BoxConstraints(minHeight: 100),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        constraints: BoxConstraints(minHeight: compact ? 0 : 100),
+        padding: EdgeInsets.symmetric(
+            vertical: 10, horizontal: compact ? 8 : 12),
         decoration: BoxDecoration(
             color: colors.panel, borderRadius: BorderRadius.circular(14)),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           DisplayText(label,
               textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.52, color: colors.muted)),
           const SizedBox(height: 3),
-          ReferenceMoneyText(value,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: word ? 14.4 : 18.4,
-                  fontWeight: FontWeight.w700,
-                  color: color)),
+          SizedBox(
+              height: 30,
+              child: Center(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: ReferenceMoneyText(value,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: word ? 15 : 18.4,
+                              fontWeight: FontWeight.w700,
+                              color: color))))),
+          if (!compact) const Spacer(),
           if (rsi != null) ...[
             const SizedBox(height: 8),
             SizedBox(
@@ -646,11 +652,13 @@ class _GoldScreenState extends State<GoldScreen> {
                                       borderRadius: BorderRadius.circular(2))))
                         ]))))
           ],
-          const SizedBox(height: 3),
-          DisplayText(description,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: 11.52, height: 1.5, color: color ?? colors.muted))
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            DisplayText(description,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 11.52, height: 1.5, color: color ?? colors.muted))
+          ]
         ]));
   }
 
@@ -660,9 +668,8 @@ class _GoldScreenState extends State<GoldScreen> {
         rsi = n(tr['rsi']),
         positive = n(tr['hist']) > 0;
     return _goldSection(t('📐 المؤشرات الفنية', '📐 Technical indicators'), [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-            child: indicatorBox(
+      tileRow([
+        indicatorBox(
                 '${t('المتوسطات', 'SMAs')} ${cfg['f']} / ${cfg['s']}',
                 up
                     ? t('المتوسط ${cfg['f']} فوق ${cfg['s']}',
@@ -673,10 +680,8 @@ class _GoldScreenState extends State<GoldScreen> {
                     ? t('اتجاه صاعد قائم', 'Established uptrend')
                     : t('اتجاه هابط قائم', 'Established downtrend'),
                 color: up ? colors.income : colors.expense,
-                word: true)),
-        const SizedBox(width: 8),
-        Expanded(
-            child: indicatorBox(
+                word: true),
+        indicatorBox(
                 'RSI (${cfg['r']})',
                 rsi.toStringAsFixed(0),
                 rsi >= 70
@@ -689,26 +694,23 @@ class _GoldScreenState extends State<GoldScreen> {
                     : rsi <= 30
                         ? colors.income
                         : null,
-                rsi: rsi))
+                rsi: rsi)
       ]),
       const SizedBox(height: 8),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-            child: indicatorBox(
+      tileRow([
+        indicatorBox(
                 t('معدل التغير', 'Rate of change'),
                 pct(tr['roc10']),
                 t('آخر ${cfg['roc']} جلسات', 'Last ${cfg['roc']} sessions'),
-                color: n(tr['roc10']) >= 0 ? colors.income : colors.expense)),
-        const SizedBox(width: 8),
-        Expanded(
-            child: indicatorBox(
+                color: n(tr['roc10']) >= 0 ? colors.income : colors.expense),
+        indicatorBox(
                 t('الزخم MACD', 'MACD momentum'),
                 positive ? t('إيجابي', 'Positive') : t('سلبي', 'Negative'),
                 tr['histAccel'] == true
                     ? t('يتسارع', 'Accelerating')
                     : t('يتباطأ', 'Slowing'),
                 color: positive ? colors.income : colors.expense,
-                word: true))
+                word: true)
       ])
     ]);
   }
@@ -1171,7 +1173,7 @@ class _GoldScreenState extends State<GoldScreen> {
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 13)),
                 const SizedBox(height: 12),
-                Row(children: [
+                tileRow([
                   metric(t('مقاومة', 'Resistance'), p(tr['resistance']),
                       color: colors.expense),
                   metric(t('ارتكاز آخر جلسة', 'Last-session pivot'),

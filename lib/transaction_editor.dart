@@ -240,8 +240,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
                       color: ReferencePalette.of(context).muted))),
         // Prepaid expenses come last in the same strip as the accounts, so an
         // expense can be consumed from one of them.
+        // Like the accounts, only those in the selected currency.
         if (k == 'acc' && type == 'out')
-          for (final a in prepaidAccounts)
+          for (final a in prepaidAccounts.where(
+              (a) => !filter || a['cur'] == account?['cur']))
             chip('${a['name']}', values[k] == a['id'], () => select(k, a['id']),
                 leading: DisplayText(categoryIcon('${a['pcat'] ?? ''}'),
                     style: const TextStyle(
@@ -473,7 +475,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                         row(
                                             tr('العملة', 'Currency'),
                                             strip([
-                                              for (final c in accounts
+                                              for (final c in [
+                                                ...accounts,
+                                                if (type == 'out')
+                                                  ...prepaidAccounts
+                                              ]
                                                   .map((a) => '${a['cur']}')
                                                   .toSet())
                                                 chip(
@@ -482,7 +488,10 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                                     account?['cur'] == c,
                                                     () => select(
                                                         'acc',
-                                                        accounts.firstWhere(
+                                                        [
+                                                          ...accounts,
+                                                          ...prepaidAccounts
+                                                        ].firstWhere(
                                                             (a) =>
                                                                 a['cur'] ==
                                                                 c)['id']),

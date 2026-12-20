@@ -576,3 +576,31 @@ class _ZoomExitTransitionPainter extends SnapshotPainter {
 // that was too slow to run on the Skia backend. This is being benchmarked on
 // the Impeller backend so that we can improve performance enough to restore
 // the default behavior.
+
+/// The page transition used since 3.0.75: the new page slides in a short
+/// way from the side it is read from and fades in over the old one, which
+/// stays still underneath. Nothing is snapshotted or scaled, so no frame
+/// shows the window background (the white flash of the zoom transition),
+/// and it is shorter (220 ms in, 180 ms back).
+class WalletSlideFadeTransitionsBuilder extends PageTransitionsBuilder {
+  const WalletSlideFadeTransitionsBuilder();
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 220);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 180);
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context,
+      Animation<double> animation, Animation<double> secondaryAnimation,
+      Widget child) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic);
+    return SlideTransition(
+        position: Tween<Offset>(
+                begin: Offset(rtl ? -.06 : .06, 0), end: Offset.zero)
+            .animate(curved),
+        child: FadeTransition(opacity: curved, child: child));
+  }
+}

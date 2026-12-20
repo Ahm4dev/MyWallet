@@ -288,15 +288,7 @@ extension ReferenceSecondaryPages on _HomeState {
         ...referencePalettes()
       ];
   List<Widget> referencePalettes() {
-    final palettes = [
-      ['', 'تيل (الافتراضي)', 'Teal (default)'],
-      ['forest', 'الغابة', 'Forest'],
-      ['blue', 'المحيط', 'Ocean'],
-      ['moon', 'ضوء القمر', 'Moonlight'],
-      ['violet', 'اللافندر', 'Lavender'],
-      ['pink', 'حديقة الورد', 'Rose Garden'],
-      ['orange', 'الغروب', 'Sunset']
-    ];
+    const palettes = referenceThemes;
     return [
       ReferenceSection(
           titleStyle:
@@ -311,7 +303,8 @@ extension ReferenceSecondaryPages on _HomeState {
                             child: ReferenceOption(
                                 compact: true,
                                 label: x[en ? 2 : 1],
-                                selected: (w.s['pal'] ?? '') == x[0],
+                                key: ValueKey('theme-${x[0].isEmpty ? 'teal' : x[0]}'),
+                                selected: referenceThemeId(w.s['pal']) == x[0],
                                 onTap: () => change(() => w.s['pal'] = x[0],
                                     undo: false),
                                 icon: Container(
@@ -335,9 +328,7 @@ extension ReferenceSecondaryPages on _HomeState {
                                           .5
                                         ])))))
                     ])),
-            const SizedBox(height: 10),
-            hint(tr('تعمل الألوان مع الوضع الفاتح والداكن',
-                'Colors work with light and dark modes'))
+
           ])
     ];
   }
@@ -458,8 +449,15 @@ extension ReferenceSecondaryPages on _HomeState {
                           (v) => change(
                               () => w.s['abk'] = {...autoBackupSettings(w), 'keep': v},
                               undo: false))),
-                  kv(tr('آخر نسخة تلقائية', 'Last automatic backup'),
-                      backupTime(a['last'])),
+                  // A settings row like the ones above it, value at the edge.
+                  ReferenceSettingRow(
+                      tr('آخر نسخة تلقائية', 'Last automatic backup'),
+                      key: const ValueKey('last-backup'),
+                      border: false,
+                      control: DisplayText(backupTime(a['last']),
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w700))),
                   if ('${a['err'] ?? ''}'.isNotEmpty)
                     hint('⚠ ${a['err']}', color: sc.expense),
                   Row(children: [
@@ -492,10 +490,19 @@ extension ReferenceSecondaryPages on _HomeState {
                     'ضع كلمة مرور لتشفير النسخ التلقائية وتصدير JSON، فلا يقرأها من يصل إلى الملف. ملف Excel لا يُشفَّر.',
                     'Set a password to encrypt automatic backups and JSON exports so nobody who gets the file can read it. Excel files are not encrypted.'),
             children: [
-              kv(tr('الحالة', 'Status'),
-                  backupsEncrypted
-                      ? tr('مشفرة بكلمة مرور', 'Password protected')
-                      : tr('غير مشفرة', 'Not encrypted')),
+              ReferenceSettingRow(tr('الحالة', 'Status'),
+                  key: const ValueKey('backup-status'),
+                  border: false,
+                  control: DisplayText(
+                      backupsEncrypted
+                          ? tr('🔒 مشفرة بكلمة مرور', '🔒 Password protected')
+                          : tr('🔓 غير مشفرة', '🔓 Not encrypted'),
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: backupsEncrypted
+                              ? ReferencePalette.of(context).income
+                              : ReferencePalette.of(context).expense))),
               Row(children: [
                 Expanded(
                     child: sb(
@@ -621,7 +628,22 @@ extension ReferenceSecondaryPages on _HomeState {
               message('$e', error: true);
             }
           }, border: false)
-        ])
+        ]),
+        ReferenceSection(
+            title: tr('🔔 الإشعارات', '🔔 Notifications'),
+            children: [
+              KeyedSubtree(
+                  key: const ValueKey('push-alerts'),
+                  child: stoggle(
+                      tr('الإشعارات في ستارة الأندرويد',
+                          'Notifications in the Android shade'),
+                      tr('تظهر تنبيهات التطبيق الجديدة في ستارة الإشعارات، وتختفي منها عند قراءتها. تذكيرات المهام والديون تصل حتى والتطبيق مغلق.',
+                          'New app alerts appear in the notification shade and leave it once read. Task and debt reminders arrive even when the app is closed.'),
+                      Reminders.pushEnabled(w), (v) async {
+                    await change(() => w.s['pushAlerts'] = v,
+                        announce: false);
+                  }, border: false))
+            ])
       ];
   List<Widget> referenceVoice() {
     final config = Map<String, dynamic>.from(w.s['vc'] ?? {});
@@ -1802,7 +1824,9 @@ extension ReferenceSecondaryPages on _HomeState {
     }
   }
 
-  Widget referenceTaskTile(Data task) => GestureDetector(
+  Widget referenceTaskTile(Data task) => KeyedSubtree(
+      key: ValueKey('row-task-${task['id']}'), child: _referenceTaskTile(task));
+  Widget _referenceTaskTile(Data task) => GestureDetector(
       onLongPress: () async {
         if (await confirm(tr('حذف المهمة؟', 'Delete task?'), '${task['t']}'))
           await change(() => w.deleteRecord('tasks', task['id']));

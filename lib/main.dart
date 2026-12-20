@@ -18,6 +18,8 @@ import 'engine.dart';
 import 'integrity.dart';
 import 'domain_updates.dart';
 import 'note_editor.dart';
+import 'gold_piece.dart';
+import 'goal_templates.dart';
 import 'alerts.dart';
 import 'services.dart';
 import 'original_metadata.dart';
@@ -69,6 +71,8 @@ class WalletHome extends StatefulWidget {
   @override
   State<WalletHome> createState() => _HomeState();
 }
+
+final _moneyFormats = <String, NumberFormat>{};
 
 class _HomeState extends State<WalletHome> {
   List<Widget> secondaryPage(String route) => switch (route) {
@@ -162,6 +166,7 @@ class _HomeState extends State<WalletHome> {
   @override
   void initState() {
     super.initState();
+    ScrollingPageScaffold.forgetScrollPositions();
     if (!widget.app.widget.testMode) {
       // The shortest configurable interval is 30 s, so a 15 s check suffices.
       marketTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -222,7 +227,8 @@ class _HomeState extends State<WalletHome> {
   Future<bool> change(void Function() fn,
       {bool undo = true,
       bool announce = true,
-      bool reportErrors = true}) async {
+      bool reportErrors = true,
+      bool haptic = true}) async {
     final old = w.copy(), before = jsonEncode(w.s);
     bool edited = false;
     try {
@@ -236,9 +242,12 @@ class _HomeState extends State<WalletHome> {
         unawaited(Reminders.sync(w)
             .catchError((Object e) => logQuiet('reminders', e)));
       }
+      if (edited) widget.app.pushAlerts();
       if (mounted) {
         setState(() {});
         if (announce && edited) {
+          // A light tap confirms a saved entry.
+          if (haptic) unawaited(HapticFeedback.lightImpact());
           widget.app.notices.show(tr('تم الحفظ', 'Saved'),
               label: undo ? tr('تراجع', 'Undo') : null,
               onAction: undo
@@ -265,13 +274,17 @@ class _HomeState extends State<WalletHome> {
     final c = cur ?? w.base;
     if (w.s['hide'] == 1) return '••••••';
     if (moneyRound(v, c) == 0) return '-';
-    final f = NumberFormat.decimalPattern(en
+    final locale = en
         ? 'en_US'
         : w.s['nfmt'] == 'hindi'
             ? 'ar_EG'
-            : 'en_US')
+            : 'en_US';
+    final places = digits(c);
+    // One formatter per locale and precision instead of a new one for every
+    // amount (the counting balance formats each frame).
+    final f = _moneyFormats['$locale|$places'] ??= NumberFormat.decimalPattern(locale)
       ..minimumFractionDigits = 0
-      ..maximumFractionDigits = digits(c);
+      ..maximumFractionDigits = places;
     final s = f.format(v.abs() / 100);
     final amount = v < 0 ? '($s)' : s;
     return c == 'SAR'
@@ -452,7 +465,9 @@ class _HomeState extends State<WalletHome> {
   Future<bool> deleteEntry(
       String title, String description, void Function() action) async {
     if (!await confirm(title, description)) return false;
-    return change(action);
+    final done = await change(action, haptic: false);
+    if (done) unawaited(HapticFeedback.mediumImpact());
+    return done;
   }
 
   Future<bool> deleteAccountEntry(Data account) async {
@@ -743,6 +758,11 @@ class _HomeState extends State<WalletHome> {
                                                       k == 'pcat' &&
                                                       !['pre', 'acr'].contains(
                                                           values['type']))
+                                                    return const SizedBox
+                                                        .shrink();
+                                                  if (k == 'amt' &&
+                                                      values['savingsMode'] ==
+                                                          'full')
                                                     return const SizedBox
                                                         .shrink();
                                                   if (accountEditor &&
@@ -1761,6 +1781,8 @@ class _HomeState extends State<WalletHome> {
         'period': 'c',
         'acc': accFilter,
         'accountLedger': 1,
+        // Income moved to the next month belongs to that month here too.
+        'incomePeriod': 1,
         'from': kind == 'open' ? '0001-01-01' : first,
         'to': kind == 'open'
             ? dateKey(DateTime.parse(first).subtract(const Duration(days: 1)))
@@ -1902,7 +1924,7 @@ class _HomeState extends State<WalletHome> {
       child: ReferenceMoneyText(text,
           key: key,
           style: TextStyle(
-              fontSize: 28,
+              fontSize: 26,
               height: 1.25,
               fontWeight: FontWeight.w800,
               color: negative ? const Color(0xfffde68a) : Colors.white)));
@@ -1911,27 +1933,8 @@ class _HomeState extends State<WalletHome> {
         for (var i = 0; i < tiles.length; i++) ...[
           if (i > 0) const SizedBox(width: 8),
           Expanded(
-              child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                  decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .14),
-                      borderRadius: BorderRadius.circular(12)),
-                  child: Column(children: [
-                    DisplayText(tiles[i][0],
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 11,
-                            height: 1.55,
-                            color: Colors.white.withValues(alpha: .85))),
-                    ReferenceMoneyText(tiles[i][1],
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            height: 1.35,
-                            fontWeight: FontWeight.w700))
-                  ])))
+              child: HeroStatTile(tiles[i][0], tiles[i][1],
+                  kind: HeroStatTile.kindOf(tiles[i][0])))
         ]
       ]);
 
@@ -2108,11 +2111,18 @@ class _HomeState extends State<WalletHome> {
                                               .primary))))
                           : tab == 3
                               ? ReferenceButton(
-                                  primary: true,
-                                  minHeight: 40,
+                                  key: const ValueKey('budget-add-button'),
+                                  minHeight: 44,
                                   onPressed: () => budgetForm(),
-                                  child: DisplayText(tr('+ بند', '+ Item'),
-                                      style: const TextStyle(fontSize: 14)))
+                                  child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const ReferenceIcon('plus', size: 18),
+                                        const SizedBox(width: 6),
+                                        DisplayText(tr('بند', 'Item'),
+                                            style:
+                                                const TextStyle(fontSize: 14))
+                                      ]))
                               : tab == 4
                                   ? filterButton(
                                       const ValueKey('report-filter-button'),
@@ -2156,6 +2166,7 @@ class _HomeState extends State<WalletHome> {
             onAdd: () => transactionForm(),
             onVoice: voiceInput,
             onChanged: (i) => refreshView(() {
+                  if (i != tab) HapticFeedback.selectionClick();
                   tab = i;
                   detail = null;
                   if (i == 4) reportTab = 0;
@@ -2940,7 +2951,7 @@ class _HomeState extends State<WalletHome> {
           field('date', 'التاريخ', 'Date',
               type: 'date', value: existing?['date'] ?? today),
           field('tm', 'الوقت HH:MM', 'Time HH:MM',
-              value: existing?['tm'] ?? DateFormat.Hm().format(DateTime.now())),
+              value: existing?['tm'] ?? nowTime()),
           field('note', 'ملاحظة', 'Note', value: existing?['note']),
           field('incomeMonthOffset', 'احتساب الإيراد في التقارير',
               'Income reporting month',
@@ -3043,23 +3054,10 @@ class _HomeState extends State<WalletHome> {
         }
         w.putTx(t);
         if (w.account(t['acc'])?['type'] != 'pre') w.s['lastAcc'] = t['acc'];
-        final tx = w.transactions.where((x) => x['feeFor'] != t['id']).toList();
-        w.s['tx'] = tx;
-        if (r['type'] == 'tr' && r['fee'] != '') {
-          final fee = amount(r['fee']);
-          if (fee > 0) {
-            w.putTx({
-              'id': id(),
-              'type': 'out',
-              'amt': fee,
-              'av': fee,
-              'acc': r['acc'],
-              'date': r['date'],
-              'cat': 'مصروفات بنكية',
-              'feeFor': t['id'],
-              'note': r['note']
-            });
-          }
+        // The fee takes the transfer's account, date and time.
+        if (r['type'] == 'tr') {
+          w.setTransferFee(w.transactions.firstWhere((x) => x['id'] == t['id']),
+              r['fee'] == '' ? 0 : amount(r['fee']));
         }
       });
     } catch (e) {
@@ -3267,9 +3265,16 @@ class _HomeState extends State<WalletHome> {
   }
 
   Future<void> savingsForm(Data a) async {
+    final full = w.savingsFull(a);
     final r = await form(tr('تخصيص مبلغ للادخار', 'Reserve savings'), [
+      field('savingsMode', 'طريقة الادخار', 'Savings mode',
+          options: {
+            'amount': tr('مبلغ محدد', 'Fixed amount'),
+            'full': tr('الحساب مدخر بالكامل', 'Whole account saved')
+          },
+          value: full ? 'full' : 'amount'),
       field('amt', 'المبلغ المدخر', 'Reserved amount',
-          value: n(a['savingsReserve']) == 0
+          value: full || n(a['savingsReserve']) == 0
               ? ''
               : formatEntryValue(n(a['savingsReserve']) / 100),
           number: true),
@@ -3277,10 +3282,15 @@ class _HomeState extends State<WalletHome> {
     ], initial: {
       'cur': a['cur']
     }, summary: (v) {
+      final whole = v['savingsMode'] == 'full';
       double reserved = n(a['savingsReserve']);
       try {
         final raw = '${v['amt'] ?? ''}'.trim();
-        reserved = raw.isEmpty ? 0 : calculate(raw) * 100;
+        reserved = whole
+            ? max(0, w.balance(a))
+            : raw.isEmpty
+                ? 0
+                : calculate(raw) * 100;
       } catch (_) {}
       Widget reserveRow(String label, double value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -3306,8 +3316,11 @@ class _HomeState extends State<WalletHome> {
         reserveRow(tr('المتاح بعد التجنيب', 'Available after reserve'),
             w.balance(a) - reserved),
         DisplayText(
-            tr('لا يغيّر التجنيب رصيد الحساب ولا ينشئ حركات. اترك المبلغ فارغًا أو ضع صفرًا لإلغاء التجنيب.',
-                'Reserving savings does not change the balance or create transactions. Leave the amount blank or enter zero to cancel.'),
+            whole
+                ? tr('كل رصيد الحساب يُعد مدخرًا، ويتبع الرصيد تلقائيًا إذا زاد أو نقص. لا يغيّر ذلك رصيد الحساب ولا ينشئ حركات.',
+                    'The whole balance counts as savings and follows it as it changes. The balance is not changed and no transactions are created.')
+                : tr('لا يغيّر التجنيب رصيد الحساب ولا ينشئ حركات. اترك المبلغ فارغًا أو ضع صفرًا لإلغاء التجنيب.',
+                    'Reserving savings does not change the balance or create transactions. Leave the amount blank or enter zero to cancel.'),
             style: TextStyle(
                 fontSize: 11,
                 height: 1.4,
@@ -3316,9 +3329,10 @@ class _HomeState extends State<WalletHome> {
     });
     if (r != null) {
       try {
+        final whole = r['savingsMode'] == 'full';
         final raw = '${r['amt'] ?? ''}'.trim();
-        final v = amount(raw.isEmpty ? '0' : raw);
-        await change(() => w.setSavings(a, v, r['date']));
+        final v = whole ? 0.0 : amount(raw.isEmpty ? '0' : raw);
+        await change(() => w.setSavings(a, v, r['date'], full: whole));
       } catch (e) {
         message('$e', error: true);
       }
@@ -3326,248 +3340,309 @@ class _HomeState extends State<WalletHome> {
   }
 
   Future<void> goalDistribution({String? focus}) async {
-    final plan = w.goalPlan(),
-        draft = w
-            .list('goals')
-            .map((g) => {
-                  'id': g['id'],
-                  'on': w.goalLinked(g),
-                  'share': n(g['allocationShare']).toInt()
-                })
-            .toList();
+    final pools = w.savingsPools();
+    var draft = w
+        .list('goals')
+        .map((g) => {
+              'id': g['id'],
+              'on': w.goalLinked(g),
+              'share': n(g['allocationShare']).round(),
+              'source': w.goalSource(g)
+            })
+        .toList();
+    // Shares already used by the linked goals of a source.
+    int usedBy(List<Data> rows, String source, {Object? except}) => rows
+        .where((r) =>
+            r['on'] == true && r['source'] == source && r['id'] != except)
+        .fold(0, (v, r) => v + n(r['share']).toInt());
+    // The most a goal can have without lowering any other goal.
+    int room(List<Data> rows, Data row) {
+      final source = '${row['source']}',
+          allowed = w.goalShareBudget(
+                  w.goalDistribution([
+                    for (final r in rows)
+                      r['id'] == row['id'] ? {...r, 'share': 0} : r
+                  ]),
+                  source) ??
+              0;
+      return max(0, allowed - usedBy(rows, source, except: row['id']));
+    }
+
     if (focus != null) {
       final row = draft.firstWhere((r) => r['id'] == focus);
       if (row['on'] != true) {
         row['on'] = true;
-        final allowed = w.goalShareBudget(w.goalDistribution(draft)) ?? 0,
-            used = draft.fold(0, (v, r) => v + n(r['share']).toInt());
-        if (allowed > used) row['share'] = allowed - used;
+        row['share'] = 0;
+        row['share'] = room(draft, row);
       }
     }
-    final controllers = {
-      for (final r in draft)
-        '${r['id']}':
-            TextEditingController(text: formatEntryValue(n(r['share']) / 100))
-    };
-    List<Data> read() => draft.map((r) {
-          final raw =
-                  double.tryParse(asciiDigits(controllers['${r['id']}']!.text)),
-              share = raw == null ? null : (raw * 100).round();
-          if (r['on'] == true &&
-              (raw == null ||
-                  raw < 0 ||
-                  raw > 100 ||
-                  (raw * 100 - share!).abs() > 1e-6)) {
-            throw StateError(tr(
-                'أدخل نسبة من 0 إلى 100 بمنزلتين عشريتين كحد أقصى',
-                'Enter 0–100% with at most two decimals'));
-          }
-          return {...r, 'share': r['on'] == true ? share : 0};
-        }).toList();
-    String? activeShare =
-        focus ?? draft.where((r) => r['on'] == true).firstOrNull?['id'];
-    bool replaceShare = true;
+    final colors = ReferencePalette.of(context);
+    String sourceLabel(String source) => switch (source) {
+          'cash' => tr('نقدي', 'Cash'),
+          'gold' => tr('ذهب', 'Gold'),
+          _ => tr('الكل', 'All')
+        };
     await showModalBottomSheet(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        showDragHandle: false,
-        builder: (ctx) => ControllerScope(
-            controllers: controllers.values.toList(),
-            child: StatefulBuilder(builder: (ctx, update) {
+        // Closed by dragging down from anywhere, like the other sheets: the
+        // list drives the sheet, which closes when pulled below its top.
+        showDragHandle: true,
+        builder: (_) => DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: .9,
+            maxChildSize: .9,
+            minChildSize: 0,
+            snap: true,
+            builder: (ctx, scroller) =>
+                StatefulBuilder(builder: (ctx, update) {
               Data? capacity;
               String? error;
               try {
-                capacity = w.goalCapacity(w.goalDistribution(read()));
+                capacity = w.goalCapacity(w.goalDistribution(draft));
               } catch (e) {
                 error = cleanError(e, english: en);
               }
-              void distribute({String? id}) {
-                try {
-                  final rows = read(),
-                      active = rows.where((r) => r['on'] == true).toList();
-                  if (active.isEmpty) {
-                    throw StateError(tr('اختر هدفًا واحدًا على الأقل',
-                        'Select at least one goal'));
-                  }
-                  final allowed = w.goalShareBudget(w.goalDistribution(rows));
-                  if (allowed == null) throw StateError('FX');
-                  if (id == null) {
-                    final each = allowed ~/ active.length,
-                        extra = allowed - each * active.length;
-                    for (var i = 0; i < active.length; i++) {
-                      controllers['${active[i]['id']}']!.text =
-                          '${(each + (i < extra ? 1 : 0)) / 100}';
-                    }
-                  } else {
-                    final used = rows
-                        .where((r) => r['on'] == true && r['id'] != id)
-                        .fold(0, (v, r) => v + n(r['share']).toInt());
-                    if (used > allowed) {
-                      throw StateError(tr('خفّض التخصيصات الأخرى أولًا',
-                          'Reduce other allocations first'));
-                    }
-                    controllers[id]!.text = '${(allowed - used) / 100}';
-                  }
-                  update(() {});
-                } catch (e) {
-                  message('$e', error: true);
+              void setShare(Data r, int share) =>
+                  update(() => draft = w.goalRebalance(draft, r['id'], share));
+              void distribute() {
+                final active = draft.where((r) => r['on'] == true).toList();
+                if (active.isEmpty) {
+                  message(tr('اختر هدفًا واحدًا على الأقل',
+                      'Select at least one goal'));
+                  return;
                 }
+                // Each source is split equally among its own goals: cash and
+                // gold first, then all savings takes what is left.
+                var rows = [
+                  for (final r in draft) {...r, 'share': 0}
+                ];
+                for (final source in ['cash', 'gold', 'all']) {
+                  final members = rows
+                      .where((r) => r['on'] == true && r['source'] == source)
+                      .toList();
+                  if (members.isEmpty) continue;
+                  final allowed =
+                      w.goalShareBudget(w.goalDistribution(rows), source) ?? 0,
+                      each = allowed ~/ members.length,
+                      extra = allowed - each * members.length;
+                  for (var i = 0; i < members.length; i++) {
+                    members[i]['share'] = each + (i < extra ? 1 : 0);
+                  }
+                }
+                update(() => draft = rows);
               }
 
-              return Padding(
-                  padding: EdgeInsets.fromLTRB(0, EntryMetrics(ctx).top, 0,
-                      MediaQuery.viewInsetsOf(ctx).bottom + 6),
-                  child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                          maxHeight: MediaQuery.sizeOf(ctx).height * .99 -
-                              MediaQuery.viewInsetsOf(ctx).bottom -
-                              8),
+              Widget pool(String source) => Expanded(
+                  child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 8, horizontal: 8),
+                      decoration: BoxDecoration(
+                          color: colors.panel,
+                          borderRadius: BorderRadius.circular(10)),
                       child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: insetEntryChildren([
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             DisplayText(
-                                tr('ربط المدخرات وتوزيعها',
-                                    'Link and distribute savings'),
+                                Wallet.goalSourceName(source, english: en),
+                                style: TextStyle(
+                                    fontSize: 11, color: colors.muted)),
+                            const SizedBox(height: 2),
+                            ReferenceMoneyText(
+                                pools[source] == null
+                                    ? tr('غير معروف', 'Unknown')
+                                    : n(pools[source]) == 0
+                                        ? tr('لا يوجد', 'None')
+                                        : money(pools[source]),
                                 style: const TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.w800)),
-                            kv(
-                                tr('إجمالي المدخرات الفعلية',
-                                    'Total actual savings'),
-                                money(plan['pool'])),
-                            DisplayText(
-                                tr('المبالغ المجنبة للادخار وقيمة الذهب. تتحدث المخصصات تلقائيًا؛ لا تُنقل أموال بين الحسابات.',
-                                    'Reserved savings plus gold value. Allocations update automatically; no money moves between accounts.'),
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: ReferencePalette.of(context).muted)),
-                            Flexible(
-                                child: SingleChildScrollView(
-                                    child: Column(children: [
-                              for (final r in draft)
-                                Builder(builder: (c) {
-                                  final g = w
-                                      .list('goals')
-                                      .firstWhere((g) => g['id'] == r['id']);
-                                  return Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 8),
-                                      child: Column(children: [
-                                        CheckboxListTile(
-                                            contentPadding: EdgeInsets.zero,
-                                            title: Text('${g['name']}'),
-                                            subtitle: DisplayText(
-                                                money(g['target'], g['cur'])),
-                                            value: r['on'] == true,
-                                            onChanged: (v) =>
-                                                update(() => r['on'] = v)),
-                                        Row(children: [
-                                          Expanded(
-                                              child: TextField(
-                                                  controller:
-                                                      controllers['${r['id']}'],
-                                                  key: ValueKey(
-                                                      'allocation-share-${r['id']}'),
-                                                  enabled: r['on'] == true,
-                                                  readOnly: true,
-                                                  style: const TextStyle(
-                                                      fontSize: 14,
-                                                      height: 1.4),
-                                                  onTap: () {
-                                                    FocusScope.of(ctx)
-                                                        .unfocus();
-                                                    update(() {
-                                                      activeShare =
-                                                          '${r['id']}';
-                                                      replaceShare = true;
-                                                    });
-                                                  },
-                                                  keyboardType:
-                                                      const TextInputType
-                                                          .numberWithOptions(
-                                                          decimal: true),
-                                                  decoration: entryDecoration(
-                                                      ctx,
-                                                      hint: tr(
-                                                          'حصة المدخرات (%)',
-                                                          'Savings share (%)')),
-                                                  onChanged: (_) =>
-                                                      update(() {}))),
-                                          TextButton(
-                                              onPressed: () =>
-                                                  distribute(id: r['id']),
-                                              child: DisplayText(
-                                                  tr('المتبقي', 'Remainder')))
-                                        ])
-                                      ]));
-                                })
-                            ]))),
-                            DisplayText(
-                                error ??
-                                    '${tr('مجموع النسب', 'Total shares')}: ${n(capacity?['share']) / 100}% · ${tr('إجمالي التخصيصات', 'Total allocations')}: ${money(capacity?['totalAllocated'])} · ${tr('المتاح بعد التخصيص', 'Available after allocation')}: ${money(capacity?['free'])}',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: error != null ||
-                                            n(capacity?['excess']) > 0
-                                        ? ReferencePalette.of(context).expense
-                                        : ReferencePalette.of(context).muted)),
-                            EntryFooter(
-                                child: Row(children: [
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800))
+                          ])));
+
+              Widget goalRow(Data r) {
+                final g =
+                    w.list('goals').firstWhere((g) => g['id'] == r['id']);
+                final on = r['on'] == true,
+                    share = n(r['share']).round(),
+                    // Savings of its source that no goal uses yet.
+                    unused = on ? max(0, room(draft, r) - share) : 0,
+                    allocated = (capacity?['allocations'] as Map?)?[r['id']];
+                return Container(
+                    key: ValueKey('goal-row-${r['id']}'),
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+                    decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: on
+                                ? colors.primary.withValues(alpha: .45)
+                                : ReferenceStyle.line(context))),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text('${g['name']}',
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700)),
+                              subtitle: DisplayText(
+                                  '${tr('المستهدف', 'Target')}: ${money(g['target'], g['cur'])}'),
+                              value: on,
+                              onChanged: (v) => update(() {
+                                    r['on'] = v == true;
+                                    if (v == true) {
+                                      r['share'] = 0;
+                                      draft = w.goalRebalance(
+                                          draft, r['id'], room(draft, r));
+                                    } else {
+                                      r['share'] = 0;
+                                    }
+                                  })),
+                          if (on) ...[
+                            Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  DisplayText(tr('يُموَّل من:', 'Funded by:'),
+                                      style: TextStyle(
+                                          fontSize: 12, color: colors.muted)),
+                                  for (final source in ['cash', 'gold', 'all'])
+                                    ChoiceChip(
+                                        key: ValueKey(
+                                            'goal-source-${r['id']}-$source'),
+                                        visualDensity: VisualDensity.compact,
+                                        label: Text(sourceLabel(source)),
+                                        selected: r['source'] == source,
+                                        onSelected: (_) => update(() {
+                                              if (r['source'] == source) {
+                                                return;
+                                              }
+                                              r['source'] = source;
+                                              r['share'] = 0;
+                                              draft = w.goalRebalance(draft,
+                                                  r['id'], room(draft, r));
+                                            }))
+                                ]),
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              DisplayText(sharePercent(share),
+                                  key: ValueKey('goal-share-${r['id']}'),
+                                  style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w800,
+                                      color: colors.primary)),
+                              const SizedBox(width: 6),
                               Expanded(
-                                  child: TextButton(
-                                      onPressed: () => distribute(),
-                                      child: DisplayText(tr(
-                                          'تقسيم بالتساوي', 'Split equally')))),
-                              Expanded(
-                                  child: FilledButton(
-                                      onPressed: () async {
-                                        try {
-                                          final next =
-                                              w.goalDistribution(read());
-                                          if (await change(
-                                                  () => w.commitGoals(next)) &&
-                                              ctx.mounted) Navigator.pop(ctx);
-                                        } catch (e) {
-                                          message('$e', error: true);
-                                        }
-                                      },
-                                      child: DisplayText(tr('حفظ', 'Save'))))
+                                  child: DisplayText(
+                                      '${tr('من', 'of')} ${Wallet.goalSourceName('${r['source']}', english: en)}',
+                                      style: TextStyle(
+                                          fontSize: 12, color: colors.muted))),
+                              if (allocated != null)
+                                ReferenceMoneyText(money(allocated),
+                                    style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800)),
+                            ]),
+                            Slider(
+                                key: ValueKey('goal-slider-${r['id']}'),
+                                value: share.clamp(0, 10000) / 100,
+                                min: 0,
+                                max: 100,
+                                divisions: 100,
+                                label: sharePercent(share),
+                                onChanged: (v) =>
+                                    setShare(r, (v * 100).round())),
+                            if (unused > 0)
+                              Row(children: [
+                                Expanded(
+                                    child: DisplayText(
+                                        '${tr('غير مستخدم من هذا المصدر', 'Unused in this source')}: ${sharePercent(unused)}',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: colors.muted))),
+                                TextButton(
+                                    onPressed: () =>
+                                        setShare(r, share + unused),
+                                    child: DisplayText(
+                                        tr('+ أضفه لهذا الهدف',
+                                            '+ Add to this goal')))
+                              ])
+                          ]
+                        ]));
+              }
+
+              final excess = n(capacity?['excess']);
+              return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                            child: ListView(
+                                controller: scroller,
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                                children: [
+                              Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: DisplayText(
+                                      tr('ربط المدخرات وتوزيعها',
+                                          'Link and distribute savings'),
+                                      style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800))),
+                              Row(children: [
+                                pool('cash'),
+                                const SizedBox(width: 6),
+                                pool('gold'),
+                                const SizedBox(width: 6),
+                                pool('all')
+                              ]),
+                              const SizedBox(height: 6),
+                              DisplayText(
+                                  tr('حرّك الشريط لتحديد نسبة كل هدف من المدخرات التي يُموَّل منها. إذا تجاوزت الأهداف معًا المدخرات تنخفض الأهداف الأخرى تلقائيًا. لا تُنقل أموال بين الحسابات.',
+                                      'Slide to set each goal\'s share of the savings it is funded by. If the goals together would exceed the savings, the others go down automatically. No money moves between accounts.'),
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1.5,
+                                      color: colors.muted)),
+                              for (final r in draft) goalRow(r)
                             ])),
-                            if (activeShare != null &&
-                                draft.any((r) =>
-                                    r['id'] == activeShare && r['on'] == true))
-                              ReferenceNumberPad(
-                                  english: en,
-                                  value: controllers[activeShare]?.text,
-                                  onDone: () =>
-                                      update(() => activeShare = null),
-                                  onClear: () => update(
-                                      () => controllers[activeShare]!.clear()),
-                                  onKey: (key) => update(() {
-                                        final control =
-                                            controllers[activeShare]!;
-                                        if (key == '=') {
-                                          try {
-                                            control.text = evaluateEntryNumber(
-                                                control.text);
-                                            replaceShare = true;
-                                          } catch (_) {}
-                                        } else if (key == '⌫') {
-                                          control.text = control.text.isEmpty
-                                              ? ''
-                                              : control.text.substring(
-                                                  0, control.text.length - 1);
-                                          replaceShare = false;
-                                        } else {
-                                          if (replaceShare &&
-                                              RegExp(r'^[0-9.]$').hasMatch(key))
-                                            control.clear();
-                                          replaceShare = false;
-                                          control.text += key;
-                                        }
-                                      }))
-                          ], EntryMetrics(ctx).inset))));
+                        // Only a problem is reported here.
+                        if (error != null || excess > 0)
+                          Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: DisplayText(
+                                  error ??
+                                      '⚠️ ${tr('التخصيصات تتجاوز المدخرات بمقدار', 'Allocations exceed savings by')} ${money(excess)}',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      height: 1.5,
+                                      color: colors.expense))),
+                        EntryFooter(
+                            child: Row(children: [
+                          Expanded(
+                              child: TextButton(
+                                  onPressed: distribute,
+                                  child: DisplayText(
+                                      tr('تقسيم بالتساوي', 'Split equally')))),
+                          Expanded(
+                              child: FilledButton(
+                                  onPressed: () async {
+                                    try {
+                                      final next = w.goalDistribution(draft);
+                                      if (await change(
+                                              () => w.commitGoals(next)) &&
+                                          ctx.mounted) Navigator.pop(ctx);
+                                    } catch (e) {
+                                      message('$e', error: true);
+                                    }
+                                  },
+                                  child: DisplayText(tr('حفظ', 'Save'))))
+                        ]))
+                      ]);
             })));
   }
 
@@ -3628,12 +3703,14 @@ class _HomeState extends State<WalletHome> {
           'cur': r['cur'],
           'date': r['date'],
           'note': r['note'],
+          if ('${r['ic'] ?? ''}'.isNotEmpty) 'ic': r['ic'],
           'id': g?['id'] ?? id(),
           'target': entryAmount(r['target'], r['cur']),
           'saved': g != null && w.goalLinked(g)
               ? w.convert(n(saved), g['cur'], r['cur'])
               : saved
         }..remove('__delete');
+        if ('${r['ic'] ?? ''}'.isEmpty) row.remove('ic');
         w.commitGoals(
             [...w.list('goals').where((x) => x['id'] != g?['id']), row]);
       });
@@ -3920,7 +3997,10 @@ class _HomeState extends State<WalletHome> {
     if (mounted) setState(() {});
   }
 
-  Widget debtTile(Data d, {bool report = false}) => ListTile(
+  Widget debtTile(Data d, {bool report = false}) => KeyedSubtree(
+      key: ValueKey('row-debt-${d['id']}-$report'),
+      child: _debtTile(d, report: report));
+  Widget _debtTile(Data d, {bool report = false}) => ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(d['dir'] == 'out' ? Icons.call_received : Icons.call_made,
           color: d['dir'] == 'out'
@@ -4554,15 +4634,20 @@ class _HomeState extends State<WalletHome> {
     });
     return [
       if (list.isNotEmpty)
-        Row(children: [
-          Expanded(
-              child: TextButton(
-                  onPressed: () => change(
-                      () => w.markAlerts(list.map((a) => '${a['k']}')),
-                      announce: false),
-                  child:
-                      DisplayText(tr('تعليم الكل كمقروء', 'Mark all read')))),
+        // Mark all read at the start edge, clear all at the end edge.
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           TextButton(
+              key: const ValueKey('alerts-mark-all'),
+              style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4)),
+              onPressed: () => change(
+                  () => w.markAlerts(list.map((a) => '${a['k']}')),
+                  announce: false),
+              child: DisplayText(tr('تعليم الكل كمقروء', 'Mark all read'))),
+          TextButton(
+              key: const ValueKey('alerts-clear-all'),
+              style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4)),
               onPressed: () async {
                 if (await confirm(
                     tr('مسح كل التنبيهات؟', 'Clear all alerts?'),
@@ -4617,7 +4702,8 @@ class _HomeState extends State<WalletHome> {
                     return;
                   }
                   if (a['go'] == 'set') {
-                    openDynamic(tr('الإعدادات', 'Settings'), settingsPage);
+                    Navigator.of(context).popUntil((r) => r.isFirst);
+                    showSettings();
                     return;
                   }
                   final nav = {'tx': 1, 'acc': 2, 'bud': 3, 'rep': 4, 'sav': 2};
@@ -4902,6 +4988,7 @@ class _CalculatorState extends State<CalculatorSheet> {
                 alignment: Alignment.centerRight,
                 padding: const EdgeInsets.all(16),
                 child: DisplayText(value.isEmpty ? '0' : value,
+                    count: false,
                     textDirection: TextDirection.ltr,
                     style: const TextStyle(
                         fontSize: 30, fontWeight: FontWeight.bold))),

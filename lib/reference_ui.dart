@@ -1,4 +1,6 @@
 import 'zero_display.dart';
+export 'counting_text.dart' show MoneyCount, isAmountText, countDuration, countDurationFor, countCurve, RouletteCurve;
+import 'counting_text.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -51,71 +53,134 @@ class ReferenceCard extends StatelessWidget {
   final bool hero;
   final double? radius;
   final List<Color>? gradient;
+
+  /// The main card of the home page: soft light shapes and a gloss over
+  /// the gradient. Other green cards stay plainer so the pages differ.
+  final bool feature;
   const ReferenceCard(
       {super.key,
       required this.child,
       this.padding = const EdgeInsets.all(12),
       this.hero = false,
       this.radius,
-      this.gradient});
+      this.gradient,
+      this.feature = false});
   @override
-  Widget build(BuildContext c) => Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: hero && padding == const EdgeInsets.all(12)
-          ? const EdgeInsets.all(16)
-          : padding,
-      decoration: BoxDecoration(
-          color: hero ? null : ReferenceStyle.surface(c),
-          gradient: hero
-              ? LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: gradient ??
-                      [
-                        ReferencePalette.of(c).heroStart,
-                        ReferencePalette.of(c).heroEnd
-                      ])
-              : null,
-          border: hero ? null : Border.all(color: ReferenceStyle.line(c)),
-          borderRadius: BorderRadius.circular(radius ?? (hero ? 18 : 14)),
-          boxShadow: hero
-              ? const [
-                  BoxShadow(
-                      color: Color(0x1a0f172a),
-                      blurRadius: 25,
-                      spreadRadius: -5,
-                      offset: Offset(0, 10)),
-                  BoxShadow(
-                      color: Color(0x0d0f172a),
-                      blurRadius: 10,
-                      spreadRadius: -6,
-                      offset: Offset(0, 8))
-                ]
-              : const [
-                  BoxShadow(
-                      color: Color(0x0f0f172a),
-                      blurRadius: 3,
-                      offset: Offset(0, 1)),
-                  BoxShadow(
-                      color: Color(0x0a0f172a),
-                      blurRadius: 2,
-                      offset: Offset(0, 1))
-                ]),
-      // Its own transparent Material: list tiles and ink splashes inside
-      // paint on the card instead of under its background. It keeps the
-      // inherited text style (Material would otherwise reset it).
-      child: Material(
-          type: MaterialType.transparency,
-          textStyle: DefaultTextStyle.of(c).style,
-          child: hero
-              ? ReferenceHeroScope(
-                  child: DefaultTextStyle.merge(
-                      style: const TextStyle(color: Colors.white),
-                      child: IconTheme(
-                          data: const IconThemeData(
-                              color: Colors.white, size: 21),
-                          child: child)))
-              : child));
+  Widget build(BuildContext c) {
+    final r = radius ?? (hero ? 18 : 14);
+    final palette = ReferencePalette.of(c);
+    final colors = gradient ?? [palette.heroStart, palette.heroEnd];
+    final inner = Padding(
+        padding: hero && padding == const EdgeInsets.all(12)
+            ? const EdgeInsets.all(16)
+            : padding,
+        // Its own transparent Material: list tiles and ink splashes inside
+        // paint on the card instead of under its background. It keeps the
+        // inherited text style (Material would otherwise reset it).
+        child: Material(
+            type: MaterialType.transparency,
+            textStyle: DefaultTextStyle.of(c).style,
+            child: hero
+                ? ReferenceHeroScope(
+                    child: DefaultTextStyle.merge(
+                        style: const TextStyle(color: Colors.white),
+                        child: IconTheme(
+                            data: const IconThemeData(
+                                color: Colors.white, size: 21),
+                            child: child)))
+                : child));
+    final card = Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+            color: hero ? null : palette.surface,
+            gradient: hero
+                ? LinearGradient(
+                    begin: AlignmentDirectional.topStart,
+                    end: AlignmentDirectional.bottomEnd,
+                    colors: [
+                      colors.first,
+                      Color.lerp(colors.first, colors.last, .55)!,
+                      Color.lerp(colors.last, const Color(0xff000000),
+                          feature ? .18 : .08)!
+                    ],
+                    stops: const [0, .55, 1])
+                : null,
+            border: hero ? null : Border.all(color: palette.border),
+            borderRadius: BorderRadius.circular(r),
+            boxShadow: hero
+                ? [
+                    BoxShadow(
+                        color: colors.last.withValues(alpha: feature ? .32 : .18),
+                        blurRadius: 22,
+                        spreadRadius: -6,
+                        offset: const Offset(0, 12)),
+                    const BoxShadow(
+                        color: Color(0x0d0f172a),
+                        blurRadius: 10,
+                        spreadRadius: -6,
+                        offset: Offset(0, 8))
+                  ]
+                : const [
+                    BoxShadow(
+                        color: Color(0x0f0f172a),
+                        blurRadius: 3,
+                        offset: Offset(0, 1)),
+                    BoxShadow(
+                        color: Color(0x0a0f172a),
+                        blurRadius: 2,
+                        offset: Offset(0, 1))
+                  ]),
+        child: hero
+            ? CustomPaint(
+                painter: _HeroBackdropPainter(r,
+                    feature: feature,
+                    rtl: Directionality.of(c) == TextDirection.rtl),
+                child: inner)
+            : inner);
+    // The gradient and its blurred shadow are painted once, not on every
+    // scroll frame.
+    return hero ? RepaintBoundary(child: card) : card;
+  }
+}
+
+/// Light shapes behind the content of a green card.
+class _HeroBackdropPainter extends CustomPainter {
+  final double radius;
+  final bool feature, rtl;
+  const _HeroBackdropPainter(this.radius,
+      {required this.feature, required this.rtl});
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)));
+    final start = rtl ? size.width : 0.0, end = size.width - start;
+    // Gloss along the top edge.
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width, size.height * .5),
+        Paint()
+          ..shader = LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withValues(alpha: feature ? .10 : .06),
+                    Colors.white.withValues(alpha: 0)
+                  ])
+              .createShader(Rect.fromLTWH(0, 0, size.width, size.height * .5)));
+    final ring = Paint()..color = Colors.white.withValues(alpha: .07);
+    canvas.drawCircle(Offset(end, -size.height * .05), size.width * .32, ring);
+    if (feature) {
+      canvas.drawCircle(Offset(end + (rtl ? 30 : -30), size.height * .1),
+          size.width * .18, Paint()..color = Colors.white.withValues(alpha: .05));
+      canvas.drawCircle(Offset(start, size.height * 1.05), size.width * .26,
+          Paint()..color = Colors.black.withValues(alpha: .07));
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_HeroBackdropPainter old) =>
+      old.radius != radius || old.feature != feature || old.rtl != rtl;
 }
 
 class ReferenceButton extends StatelessWidget {
@@ -205,7 +270,7 @@ class ReferenceSegments extends StatelessWidget {
                                         ]
                                       : null),
                               child:
-                                  DefaultTextStyle.merge(style: TextStyle(fontSize: fontSize, fontWeight: selected == i ? FontWeight.w700 : FontWeight.w600, color: selected == i ? ReferencePalette.of(c).primary : Theme.of(c).colorScheme.onSurfaceVariant), child: labels[i]))))))));
+                                  IconTheme.merge(data: IconThemeData(size: fontSize + 3, color: selected == i ? ReferencePalette.of(c).primary : Theme.of(c).colorScheme.onSurfaceVariant), child: DefaultTextStyle.merge(style: TextStyle(fontSize: fontSize, fontWeight: selected == i ? FontWeight.w700 : FontWeight.w600, color: selected == i ? ReferencePalette.of(c).primary : Theme.of(c).colorScheme.onSurfaceVariant), child: labels[i])))))))));
 }
 
 class ReferenceReportIcon extends StatelessWidget {
@@ -511,14 +576,20 @@ class ReferenceMoneyText extends StatelessWidget {
   final String value;
   final TextStyle? style;
   final TextAlign? textAlign;
-  const ReferenceMoneyText(this.value, {super.key, this.style, this.textAlign});
+
+  /// An amount that changes counts to its new value (see DisplayText).
+  /// Off for text that is already being counted.
+  final bool count;
+  const ReferenceMoneyText(this.value,
+      {super.key, this.style, this.textAlign, this.count = true});
   @override
   Widget build(BuildContext c) => DisplayText(
       _plainNumber.hasMatch(value)
           ? '\u2066$value\u2069'
           : normalizeRiyalText(value),
       style: style,
-      textAlign: textAlign);
+      textAlign: textAlign,
+      count: count);
 }
 
 class ReferenceFlowChart extends StatefulWidget {
@@ -1130,16 +1201,22 @@ class ReferenceProgress extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       ColoredBox(color: backgroundColor ?? palette.color('s3')),
-                      Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: FractionallySizedBox(
-                              widthFactor: fraction,
-                              heightFactor: 1,
-                              child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                      color: color ?? palette.primary,
-                                      borderRadius:
-                                          BorderRadius.circular(fillRadius)))))
+                      // Drawn at its value straight away (no refill when a
+                      // page opens); slides only when the value changes.
+                      TweenAnimationBuilder<double>(
+                          tween: Tween(begin: fraction, end: fraction),
+                          duration: const Duration(milliseconds: 700),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, shown, _) => Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: FractionallySizedBox(
+                                  widthFactor: shown,
+                                  heightFactor: 1,
+                                  child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                          color: color ?? palette.primary,
+                                          borderRadius: BorderRadius.circular(
+                                              fillRadius))))))
                     ]))));
   }
 }
@@ -1172,4 +1249,194 @@ class _DashedTopPainter extends BoxPainter {
 double referenceHeroAmountSize(BuildContext context) {
   final m = MediaQuery.of(context);
   return (m.size.width * .072 / m.textScaler.scale(1)).clamp(24.0, 32.0);
+}
+
+/// An amount that counts from its previous value to the new one when it
+/// changes (after adding or editing a transaction). The first value is
+/// shown at once.
+class CountUpMoney extends StatefulWidget {
+  final double? value;
+  final String Function(double value) format;
+
+  /// Shown instead of the number (hidden balances, unknown values).
+  final String? fallback;
+  final TextStyle? style;
+  const CountUpMoney(
+      {super.key,
+      required this.value,
+      required this.format,
+      this.fallback,
+      this.style});
+  @override
+  State<CountUpMoney> createState() => _CountUpMoneyState();
+}
+
+class _CountUpMoneyState extends State<CountUpMoney> {
+  // The count itself is the app-wide one (see CountingText): fixed decimals
+  // while counting, so the width of the number does not jump.
+  @override
+  Widget build(BuildContext context) {
+    final target = widget.value;
+    final style = widget.style;
+    // A fixed-height box: the changing number re-lays out and repaints only
+    // itself, not the whole green card, on each frame.
+    final height = MediaQuery.textScalerOf(context)
+            .scale(style?.fontSize ?? 14) *
+        (style?.height ?? 1.2);
+    return SizedBox(
+        height: height + 1,
+        child: RepaintBoundary(
+            child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ReferenceMoneyText(
+                    widget.fallback != null || target == null || !target.isFinite
+                        ? widget.fallback ?? '—'
+                        : widget.format(target),
+                    style: style))));
+  }
+}
+
+/// One of the small tiles inside a green card. Income and expense tiles get
+/// an arrow and a tinted amount so they read at a glance.
+class HeroStatTile extends StatelessWidget {
+  final String label, value;
+
+  /// 'in', 'out' or null.
+  final String? kind;
+  const HeroStatTile(this.label, this.value, {super.key, this.kind});
+
+  static const incomeTint = Color(0xffbbf7d0), expenseTint = Color(0xfffecaca);
+
+  /// Income/expense tiles by their label, for cards that pass plain pairs.
+  static String? kindOf(String label) {
+    const income = {'إيرادات', 'الإيرادات', 'إيراد', 'Income', 'المقبوضات', 'Receipts'};
+    const expense = {'مصروفات', 'المصروفات', 'مصروف', 'Expenses', 'المدفوعات', 'Payments'};
+    return income.contains(label)
+        ? 'in'
+        : expense.contains(label)
+            ? 'out'
+            : null;
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final tint = kind == 'in'
+        ? incomeTint
+        : kind == 'out'
+            ? expenseTint
+            : null;
+    return Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .13),
+            border: Border.all(color: Colors.white.withValues(alpha: .10)),
+            borderRadius: BorderRadius.circular(12)),
+        child: Column(children: [
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (tint != null) ...[
+              Container(
+                  width: 15,
+                  height: 15,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: tint.withValues(alpha: .25),
+                      shape: BoxShape.circle),
+                  child: Icon(
+                      kind == 'in'
+                          ? Icons.south_rounded
+                          : Icons.north_rounded,
+                      size: 10,
+                      color: tint)),
+              const SizedBox(width: 4)
+            ],
+            Flexible(
+                child: DisplayText(label,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 11,
+                        height: 1.55,
+                        color: Colors.white.withValues(alpha: .85))))
+          ]),
+          ReferenceMoneyText(value,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                  color: tint ?? Colors.white))
+        ]));
+  }
+}
+
+
+/// Shown while the encrypted wallet opens: grey shapes of the home page
+/// with a light sweep across them, instead of a lone spinner.
+class WalletLoadingSkeleton extends StatefulWidget {
+  const WalletLoadingSkeleton({super.key});
+  @override
+  State<WalletLoadingSkeleton> createState() => _WalletLoadingSkeletonState();
+}
+
+class _WalletLoadingSkeletonState extends State<WalletLoadingSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1300))
+    ..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ReferencePalette.of(context);
+    final base = palette.dark ? palette.surface : palette.color('s3');
+    Widget block(double h, {double r = 14, Color? color}) => Container(
+        height: h,
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+            color: color ?? base, borderRadius: BorderRadius.circular(r)));
+    return Scaffold(
+        body: SafeArea(
+            child: Semantics(
+                label: 'Loading',
+                child: AnimatedBuilder(
+                    animation: _c,
+                    builder: (context, child) => ShaderMask(
+                        blendMode: BlendMode.srcATop,
+                        shaderCallback: (rect) => LinearGradient(
+                                begin: Alignment(-1.6 + 3.2 * _c.value, -.3),
+                                end: Alignment(-.6 + 3.2 * _c.value, .3),
+                                colors: [
+                                  Colors.white.withValues(alpha: 0),
+                                  Colors.white.withValues(alpha: palette.dark ? .08 : .45),
+                                  Colors.white.withValues(alpha: 0)
+                                ])
+                            .createShader(rect),
+                        child: child),
+                    // Clipped to the screen: short screens just show less.
+                    child: ClipRect(
+                        child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            maxHeight: double.infinity,
+                            child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 18, 12, 0),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: SizedBox(
+                                      width: 120, child: block(26, r: 8))),
+                              block(190,
+                                  r: 18,
+                                  color: palette.heroStart
+                                      .withValues(alpha: .55)),
+                              block(150),
+                              block(110),
+                              block(90),
+                            ]))))))));
+  }
 }

@@ -11,7 +11,13 @@ import 'fixture_zone.dart';
 const nativeOnlyColumns = <String, List<List<String>>>{
   'الديون': _debtPlan,
   'Debts': _debtPlan,
+  // 3.0.65: a fully saved account.
+  'سجل تجنيب الادخار': _savingsMode,
+  'Savings history': _savingsMode,
 };
+const _savingsMode = [
+  ['الادخار', 'Savings mode']
+];
 /// Labels the native app renamed on purpose (3.0.38: «الحقوق والالتزامات»,
 /// formerly «الحقوق والديون»). Applied to the expected values only.
 const nativeRenames = {'الحقوق والديون': 'الحقوق والالتزامات'};

@@ -25,10 +25,10 @@ void main() {
       }
     });
   }
-  test('Default dark hero keeps the deep original teal', () {
+  test('Default dark hero is a darker teal than the light one (3.0.74)', () {
     const palette = ReferencePalette('teal', true);
-    expect(palette.heroStart, const Color(0xff0f766e));
-    expect(palette.heroEnd, const Color(0xff115e59));
+    expect(palette.heroStart, const Color(0xff0d625b));
+    expect(palette.heroEnd, const Color(0xff0a4541));
   });
   test('Riyal amounts are isolated with the symbol on the physical left', () {
     expect(normalizeRiyalText('1,250.75 ⃁'), '\u2066⃁ 1,250.75\u2069');
@@ -80,7 +80,7 @@ void main() {
     expect(find.byType(WidgetSpan), findsNothing);
   });
   testWidgets(
-      'All six destinations render for 14 reference themes and both languages with SAR',
+      'All six destinations render for every reference theme and both languages with SAR',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(393, 852));
     addTearDown(() => tester.binding.setSurfaceSize(null));

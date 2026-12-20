@@ -151,7 +151,7 @@ extension _BudgetReportPageSections on _HomeState {
               child: DisplayText(tr('إنشاء موازنة', 'Create budget')))
         ],
         for (final r in items)
-          Builder(builder: (c) {
+          Builder(key: ValueKey('row-bud-${r['b']['id']}'), builder: (c) {
             final b = Map<String, dynamic>.from(r['b']),
                 status = r['status'],
                 color = status == 'over'
@@ -451,7 +451,10 @@ extension _BudgetReportPageSections on _HomeState {
             currencies: curs,
             archived: arch),
         cash = w.cash(from, to,
-            accounts: accounts, currencies: curs, archived: arch),
+            accounts: accounts,
+            currencies: curs,
+            archived: arch,
+            incomePeriod: true),
         bad = q['invalid'] == true,
         income = bad ? null : n(q['i']),
         expense = bad ? null : n(q['o']),
@@ -1045,6 +1048,12 @@ extension _BudgetReportPageSections on _HomeState {
             color: ReferencePalette.of(context).expense),
         amountRow(
             tr('⚖️ تسويات الرصيد', '⚖️ Balance adjustments'), cash['adjust']),
+        if (n(cash['deferred']) != 0)
+          amountRow(
+              tr('⏭️ إيراد مُستلم محمّل على الشهر التالي',
+                  '⏭️ Income received for next month'),
+              cash['deferred'],
+              color: ReferencePalette.of(context).income),
         if (n(cash['reserveChange']) != 0)
           amountRow(
               tr('التغير في المبالغ المجنبة للادخار',
@@ -1060,6 +1069,7 @@ extension _BudgetReportPageSections on _HomeState {
           currencies: curs,
           archived: arch,
           english: en,
+          incomePeriod: true,
           categoryLabel: catName);
       if (details['invalid'] != true)
         for (final side in ['in', 'out'])

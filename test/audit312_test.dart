@@ -127,20 +127,30 @@ void main() {
     await t.pumpAndSettle();
   });
   testWidgets(
-      'Settings row in More has no second bottom separator; preceding rows keep a single separator',
+      'More shows the tools as tiles and the settings directly below them',
       (t) async {
     await launch(t);
     t
         .widget<ReferenceNavigation>(find.byType(ReferenceNavigation))
         .onChanged(5);
     await t.pumpAndSettle();
-    final setting = find.text('الإعدادات'),
-        row = t.widget<Container>(
-            find.ancestor(of: setting, matching: find.byType(Container)).first);
-    expect((row.decoration as BoxDecoration).border, isNull);
+    final prepaid = t.getRect(find.text('المقدم والمستحق')),
+        debts = t.getRect(find.text('الحقوق والالتزامات'));
+    // Two tools per row.
+    expect((prepaid.center.dy - debts.center.dy).abs(), lessThan(24));
+    final settings = find.byKey(const ValueKey('more-settings'));
+    expect(settings, findsOneWidget);
+    for (final label in ['اللغة والمظهر', 'الأمان والخصوصية', 'النسخ الاحتياطي']) {
+      expect(find.descendant(of: settings, matching: find.text(label)),
+          findsOneWidget);
+    }
+    // The last settings row has no bottom separator; the one before has.
+    final last = t.widget<Container>(find
+        .ancestor(of: find.text('النسخ الاحتياطي'), matching: find.byType(Container))
+        .first);
+    expect((last.decoration as BoxDecoration).border, isNull);
     final previous = t.widget<Container>(find
-        .ancestor(
-            of: find.text('الحركات المتكررة'), matching: find.byType(Container))
+        .ancestor(of: find.text('التصنيفات'), matching: find.byType(Container))
         .first);
     expect((previous.decoration as BoxDecoration).border, isA<Border>());
     expect(t.takeException(), isNull);
@@ -222,11 +232,12 @@ void main() {
             .controller!
             .text,
         '');
+    // Since 3.0.69 a drag down on the pad moves the whole sheet: it closes
+    // the form together with its pad, without saving.
     await t.fling(find.byType(ReferenceNumberPad), const Offset(0, 180), 1000);
     await t.pumpAndSettle();
     expect(find.byType(ReferenceNumberPad), findsNothing);
-    Navigator.of(t.element(find.byType(Scaffold).last)).pop();
-    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('form-amount')), findsNothing);
     home.openReferenceEntry(EntryKind.budget, (Data r) async => null);
     await t.pumpAndSettle();
     t.widget<ReferenceNumberPad>(find.byType(ReferenceNumberPad)).onKey('9');

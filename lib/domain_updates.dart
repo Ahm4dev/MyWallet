@@ -233,7 +233,7 @@ extension WalletDomainUpdates on Wallet {
       'amt2': 0,
       'date': sale['date'],
       'tm': tm ??
-          '${walletClock().hour.toString().padLeft(2, '0')}:${walletClock().minute.toString().padLeft(2, '0')}',
+          nowTime(),
       'cat': 'بيع ذهب',
       'note':
           '${s['lang'] == 'en' ? 'Gold sale' : 'بيع ذهب'} · ${lot['n'] ?? lot['id']} · ${sale['g']} ${s['lang'] == 'en' ? 'g' : 'جم'}',
@@ -531,8 +531,7 @@ extension WalletDomainUpdates on Wallet {
           'amt2': 0,
           'cat': 'تسوية جردية',
           'date': date,
-          'tm':
-              '${walletClock().hour.toString().padLeft(2, '0')}:${walletClock().minute.toString().padLeft(2, '0')}',
+          'tm': nowTime(),
           'note': note.isEmpty ? 'تسوية جردية' : note,
           'recon': rid
         });

@@ -114,9 +114,12 @@ class AppNoticeHost extends StatelessWidget {
                                                 borderRadius:
                                                     BorderRadius.circular(12),
                                                 border: Border.all(
+                                                    // Follows the colour theme;
+                                                    // errors stay red.
                                                     color: controller.error
                                                         ? c.expense
-                                                        : c.income)),
+                                                        : c.primary,
+                                                    width: 1.5)),
                                             padding: const EdgeInsetsDirectional
                                                 .fromSTEB(12, 6, 4, 6),
                                             child: Row(children: [
@@ -128,7 +131,7 @@ class AppNoticeHost extends StatelessWidget {
                                                   size: 21,
                                                   color: controller.error
                                                       ? c.expense
-                                                      : c.income),
+                                                      : c.primary),
                                               const SizedBox(width: 9),
                                               Expanded(
                                                   child: DisplayText(

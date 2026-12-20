@@ -1,17 +1,40 @@
 import 'package:material_ui/material_ui.dart';
 
+export 'theme_names.dart';
+
 // Resolved directly from the reference CSS at the mobile viewport.
 class ReferencePalette extends ThemeExtension<ReferencePalette> {
   final String name;
   final bool dark;
-  const ReferencePalette(this.name, this.dark);
+  // Set only while the theme animates between two palettes (see [lerp]).
+  final ReferencePalette? _from;
+  final double _t;
+  const ReferencePalette(this.name, this.dark)
+      : _from = null,
+        _t = 1;
+  const ReferencePalette._mix(this.name, this.dark, this._from, this._t);
   static ReferencePalette of(BuildContext c) =>
       Theme.of(c).extension<ReferencePalette>() ??
       ReferencePalette('teal', Theme.of(c).brightness == Brightness.dark);
+
+  // Resolved colours per theme, built once instead of a string lookup on
+  // every read (the palette is read a few hundred times per frame).
+  static final _resolved = <String, Map<String, Color>>{};
+  static Map<String, Color> _colors(String name, bool dark) {
+    final id = '$name-${dark ? 'dark' : 'light'}';
+    return _resolved[id] ??= {
+      for (final e in (_tokens[id] ??
+              _tokens['teal-${dark ? 'dark' : 'light'}']!)
+          .entries)
+        e.key: Color(e.value)
+    };
+  }
+
   Color color(String key) {
-    final values = _tokens['$name-${dark ? 'dark' : 'light'}'] ??
-        _tokens['teal-${dark ? 'dark' : 'light'}']!;
-    return Color(values[key]!);
+    final value = _colors(name, dark)[key]!;
+    final from = _from;
+    if (from == null || _t >= 1) return value;
+    return Color.lerp(from.color(key), value, _t)!;
   }
 
   Color get background => color('bg');
@@ -39,9 +62,29 @@ class ReferencePalette extends ThemeExtension<ReferencePalette> {
   @override
   ReferencePalette copyWith({String? name, bool? dark}) =>
       ReferencePalette(name ?? this.name, dark ?? this.dark);
+
+  /// Colours blend smoothly while the theme changes (light/dark or another
+  /// colour theme) instead of jumping half way through.
   @override
-  ReferencePalette lerp(covariant ReferencePalette? other, double t) =>
-      other == null || t < .5 ? this : other;
+  ReferencePalette lerp(covariant ReferencePalette? other, double t) {
+    if (other == null) return this;
+    if (t <= 0) return this;
+    if (t >= 1 || (other.name == name && other.dark == dark && _from == null)) {
+      return other;
+    }
+    return ReferencePalette._mix(other.name, other.dark, this, t);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReferencePalette &&
+      other.name == name &&
+      other.dark == dark &&
+      other._from == _from &&
+      other._t == _t;
+  @override
+  int get hashCode => Object.hash(name, dark, _from, _t);
+
   static const _tokens = <String, Map<String, int>>{
     'teal-light': {
       'bg': 0xfff1f5f9,
@@ -94,8 +137,8 @@ class ReferencePalette extends ThemeExtension<ReferencePalette> {
       'warn-soft': 0xff78350f,
       'info': 0xff60a5fa,
       'info-soft': 0xff1e3a8a,
-      'h1': 0xff0f766e,
-      'h2': 0xff115e59,
+      'h1': 0xff0d625b,
+      'h2': 0xff0a4541,
     },
     'forest-light': {
       'bg': 0xffeef6ef,
@@ -420,6 +463,114 @@ class ReferencePalette extends ThemeExtension<ReferencePalette> {
       'info-soft': 0xff1e3a8a,
       'h1': 0xffad4b28,
       'h2': 0xff7f3349,
+    },
+    'wood-light': {
+      'bg': 0xfff7f2ec,
+      'sf': 0xffffffff,
+      's2': 0xfff8fafc,
+      's3': 0xffe2e8f0,
+      'tx': 0xff0f172a,
+      'tx2': 0xff334155,
+      'mut': 0xff566275,
+      'bd': 0xffe2e8f0,
+      'bd2': 0xffcbd5e1,
+      'pri': 0xff7a4b26,
+      'pri2': 0xff633c1e,
+      'pri-soft': 0xfff1e4d6,
+      'on': 0xffffffff,
+      'in': 0xff047857,
+      'in-soft': 0xffd1fae5,
+      'out': 0xffb91c1c,
+      'out-soft': 0xfffee2e2,
+      'gold': 0xffb45309,
+      'gold-soft': 0xfffef3c7,
+      'warn': 0xffb45309,
+      'warn-soft': 0xfffef3c7,
+      'info': 0xff1d4ed8,
+      'info-soft': 0xffdbeafe,
+      'h1': 0xff8b5a33,
+      'h2': 0xff5c3a21,
+    },
+    'wood-dark': {
+      'bg': 0xff0f172a,
+      'sf': 0xff1e293b,
+      's2': 0xff334155,
+      's3': 0xff475569,
+      'tx': 0xfff1f5f9,
+      'tx2': 0xffcbd5e1,
+      'mut': 0xffa8b5c9,
+      'bd': 0xff334155,
+      'bd2': 0xff475569,
+      'pri': 0xffd6a77a,
+      'pri2': 0xffc48f5c,
+      'pri-soft': 0xff3f2a1a,
+      'on': 0xff0f172a,
+      'in': 0xff4ade80,
+      'in-soft': 0xff14532d,
+      'out': 0xfff87171,
+      'out-soft': 0xff7f1d1d,
+      'gold': 0xfffbbf24,
+      'gold-soft': 0xff78350f,
+      'warn': 0xfffbbf24,
+      'warn-soft': 0xff78350f,
+      'info': 0xff60a5fa,
+      'info-soft': 0xff1e3a8a,
+      'h1': 0xff7a4b2a,
+      'h2': 0xff4f3019,
+    },
+    'black-light': {
+      'bg': 0xfff2f2f3,
+      'sf': 0xffffffff,
+      's2': 0xfff8fafc,
+      's3': 0xffe2e8f0,
+      'tx': 0xff0f172a,
+      'tx2': 0xff334155,
+      'mut': 0xff566275,
+      'bd': 0xffe2e8f0,
+      'bd2': 0xffcbd5e1,
+      'pri': 0xff18181b,
+      'pri2': 0xff09090b,
+      'pri-soft': 0xffe4e4e7,
+      'on': 0xffffffff,
+      'in': 0xff047857,
+      'in-soft': 0xffd1fae5,
+      'out': 0xffb91c1c,
+      'out-soft': 0xfffee2e2,
+      'gold': 0xffb45309,
+      'gold-soft': 0xfffef3c7,
+      'warn': 0xffb45309,
+      'warn-soft': 0xfffef3c7,
+      'info': 0xff1d4ed8,
+      'info-soft': 0xffdbeafe,
+      'h1': 0xff27272a,
+      'h2': 0xff09090b,
+    },
+    'black-dark': {
+      'bg': 0xff000000,
+      'sf': 0xff121212,
+      's2': 0xff1f1f1f,
+      's3': 0xff2a2a2a,
+      'tx': 0xfff1f5f9,
+      'tx2': 0xffcbd5e1,
+      'mut': 0xffa8b5c9,
+      'bd': 0xff262626,
+      'bd2': 0xff3a3a3a,
+      'pri': 0xffe4e4e7,
+      'pri2': 0xffd4d4d8,
+      'pri-soft': 0xff27272a,
+      'on': 0xff0a0a0a,
+      'in': 0xff4ade80,
+      'in-soft': 0xff14532d,
+      'out': 0xfff87171,
+      'out-soft': 0xff7f1d1d,
+      'gold': 0xfffbbf24,
+      'gold-soft': 0xff78350f,
+      'warn': 0xfffbbf24,
+      'warn-soft': 0xff78350f,
+      'info': 0xff60a5fa,
+      'info-soft': 0xff1e3a8a,
+      'h1': 0xff27272a,
+      'h2': 0xff0a0a0a,
     },
   };
 }

@@ -5,6 +5,7 @@ import 'package:excel/excel.dart' hide Data;
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 import 'engine.dart';
+import 'theme_names.dart';
 import 'debt_plan.dart';
 import 'integrity.dart';
 import 'original_metadata.dart';
@@ -233,7 +234,9 @@ class WalletExcel {
           ['عدد الأقساط', 'Installments'],
           ['تاريخ أول قسط', 'First installment'],
           ['تكرار الأقساط', 'Installment frequency']
-        ]
+        ],
+        // A fully saved account reserves its whole balance.
+        if (name == 'سجل تجنيب الادخار') ['الادخار', 'Savings mode']
       ];
   static List<String> aliases(dynamic key) =>
       key is List ? List<String>.from(key) : ['$key', english('$key')];
@@ -384,15 +387,12 @@ class WalletExcel {
       result.add(
           [l(spec[1], spec[2]), choices == null ? v : l(choice[0], choice[1])]);
     }
-    const palettes = {
-      'forest': ['الغابة', 'Forest'],
-      'blue': ['المحيط', 'Ocean'],
-      'moon': ['ضوء القمر', 'Moonlight'],
-      'violet': ['اللافندر', 'Lavender'],
-      'pink': ['حديقة الورد', 'Rose Garden'],
-      'orange': ['الغروب', 'Sunset']
-    };
-    final pal = palettes[w.s['pal']] ?? ['الافتراضي', 'Default'];
+    final theme = referenceThemeId(w.s['pal']);
+    final pal = theme.isEmpty
+        ? ['الافتراضي', 'Default']
+        : referenceThemes
+            .firstWhere((t) => t[0] == theme)
+            .sublist(1);
     result.addAll([
       [l('لون التطبيق', 'App color'), l(pal[0], pal[1])],
       [
@@ -654,8 +654,13 @@ class WalletExcel {
                     : 0,
             g['date'] ?? '',
             g['note'] ?? '',
-            l(w.goalLinked(g) ? 'المدخرات الفعلية' : 'يدوي',
-                w.goalLinked(g) ? 'Actual savings' : 'Manual'),
+            w.goalLinked(g)
+                ? switch (w.goalSource(g)) {
+                    'cash' => l('المدخرات النقدية', 'Cash savings'),
+                    'gold' => l('مدخرات الذهب', 'Gold savings'),
+                    _ => l('المدخرات الفعلية', 'Actual savings')
+                  }
+                : l('يدوي', 'Manual'),
             w.goalLinked(g) ? n(g['allocationShare']) / 100 : null
           ];
         }).toList());
@@ -939,11 +944,17 @@ class WalletExcel {
         explicit: true);
     add(
         'سجل تجنيب الادخار',
-        ['t', 't', 't', 'm'],
+        ['t', 't', 't', 'm', 't'],
         [
           for (final a in w.accounts)
             for (final r in rows(a['savingsHistory']))
-              [a['name'], a['cur'], r['date'], c(r['amount'])]
+              [
+                a['name'],
+                a['cur'],
+                r['date'],
+                c(r['amount']),
+                r['full'] == 1 ? l('بالكامل', 'Full') : ''
+              ]
         ],
         optional: true,
         explicit: true);
@@ -1589,9 +1600,21 @@ class WalletExcel {
         'date': date(r[6]),
         'note': '${r[7]}'
       };
-      if (RegExp(r'^(المدخرات الفعلية|actual savings|actual)$',
-              caseSensitive: false)
-          .hasMatch('${r[8]}')) {
+      final mode = '${r[8]}'.trim(),
+          source = RegExp(r'^(المدخرات النقدية|المدخرات النقدي|cash savings|cash)$',
+                      caseSensitive: false)
+                  .hasMatch(mode)
+              ? 'cash'
+              : RegExp(r'^(مدخرات الذهب|الذهب|gold savings|gold)$',
+                          caseSensitive: false)
+                      .hasMatch(mode)
+                  ? 'gold'
+                  : RegExp(r'^(المدخرات الفعلية|كل المدخرات|actual savings|all savings|actual|all)$',
+                              caseSensitive: false)
+                          .hasMatch(mode)
+                      ? 'all'
+                      : null;
+      if (source != null) {
         final share = n(r[9]) * 100;
         if (r[9] == '' ||
             share < 0 ||
@@ -1601,6 +1624,7 @@ class WalletExcel {
         }
         g['allocationMode'] = 'actual';
         g['allocationShare'] = share.round();
+        if (source != 'all') g['allocationSource'] = source;
       } else if (r[8] != '' &&
           !RegExp(r'^(يدوي|manual)$', caseSensitive: false).hasMatch('${r[8]}'))
         throw const FormatException('طريقة تخصيص الهدف غير صالحة');
@@ -1677,17 +1701,11 @@ class WalletExcel {
       } else if (['لون التطبيق', 'App color']
           .map(heading)
           .contains(heading(r[0]))) {
-        const pals = {
-          'forest': ['الغابة', 'Forest'],
-          'blue': ['المحيط', 'Ocean'],
-          'moon': ['ضوء القمر', 'Moonlight'],
-          'violet': ['اللافندر', 'Lavender'],
-          'pink': ['حديقة الورد', 'Rose Garden'],
-          'orange': ['الغروب', 'Sunset']
-        };
-        s['pal'] = pals.keys
-                .where((k) => pals[k]!.map(heading).contains(heading(r[1])))
-                .firstOrNull ??
+        s['pal'] = referenceThemes
+                .where((t) =>
+                    t[0].isNotEmpty &&
+                    t.skip(1).map(heading).contains(heading(r[1])))
+                .firstOrNull?[0] ??
             '';
       }
     }
@@ -1759,7 +1777,14 @@ class WalletExcel {
       final a = account(r[0], '${r[1]}');
       a['savingsHistory'] = [
         ...rows(a['savingsHistory']),
-        {'date': r[2] == '' ? '' : date(r[2]), 'amount': minor(r[3], a['cur'])}
+        {
+          'date': r[2] == '' ? '' : date(r[2]),
+          'amount': minor(r[3], a['cur']),
+          if (r.length > 4 &&
+              RegExp(r'^(بالكامل|كامل|full|yes|1)$', caseSensitive: false)
+                  .hasMatch('${r[4]}'.trim()))
+            'full': 1
+        }
       ];
       w.putAccount(a);
     }

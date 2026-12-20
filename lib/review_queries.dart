@@ -24,11 +24,15 @@ extension ReferenceQueries on Wallet {
     }
 
     final minimum = limit('min'), maximum = limit('max');
+    // Income received in the period but moved to a later month.
+    final deferredOnly = options['cashFlow'] == 'deferred';
     final list = snapshot.where((t) {
-      final date =
-          options['incomePeriod'] == true || options['incomePeriod'] == 1
-              ? incomeDate(t)
-              : '${t['date']}';
+      if (deferredOnly &&
+          (t['type'] != 'in' || incomeDate(t).compareTo(to) <= 0)) return false;
+      final date = !deferredOnly &&
+              (options['incomePeriod'] == true || options['incomePeriod'] == 1)
+          ? incomeDate(t)
+          : '${t['date']}';
       if (date.compareTo(from) < 0 ||
           date.compareTo(to) > 0 ||
           type != 'all' && t['type'] != type) return false;
@@ -76,6 +80,8 @@ extension ReferenceQueries on Wallet {
                 : 0.0;
         if (flow == 'adjust') {
           if (t['recon'] == null) return false;
+        } else if (flow == 'deferred') {
+          if (t['recon'] != null || t['acc'] != accountId) return false;
         } else if (t['recon'] != null ||
             !(flow == 'in' ? delta > 0 : delta < 0)) {
           return false;
@@ -129,12 +135,14 @@ extension ReferenceQueries on Wallet {
       bool future = false,
       bool archived = true,
       bool english = false,
+      bool incomePeriod = false,
       String Function(String)? categoryLabel}) {
     final totals = cash(from, to,
             accounts: accounts,
             currencies: currencies,
             future: future,
-            archived: archived),
+            archived: archived,
+            incomePeriod: incomePeriod),
         receipts = <String, double>{},
         payments = <String, double>{};
     if (totals['invalid'] == true)
@@ -197,7 +205,9 @@ extension ReferenceQueries on Wallet {
     }
 
     for (final t in transactions) {
-      if ('${t['date']}'.compareTo(from) < 0 ||
+      final at = incomePeriod ? incomeDate(t) : '${t['date']}';
+      if (at.compareTo(from) < 0 ||
+          at.compareTo(end) > 0 ||
           '${t['date']}'.compareTo(end) > 0 ||
           t['recon'] != null) continue;
       if (t['type'] == 'tr' &&

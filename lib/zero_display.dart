@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'counting_text.dart';
 
 /// Display-only substitution. Stored amounts, editable text and keypad keys are
 /// never rewritten. Digit boundaries protect 100, 0.01, dates and clock times.
@@ -32,15 +33,37 @@ class DisplayText extends StatelessWidget {
   final TextWidthBasis? textWidthBasis;
   final TextHeightBehavior? textHeightBehavior;
   final Color? selectionColor;
+  /// An amount that changes on screen counts to its new value. Off for text
+  /// that is already being counted elsewhere.
+  final bool count;
   const DisplayText(this.data, {super.key, this.style, this.textAlign,
     this.textDirection, this.softWrap, this.overflow, this.maxLines,
     this.semanticsLabel, this.strutStyle, this.textScaler, this.locale,
-    this.textWidthBasis, this.textHeightBehavior, this.selectionColor});
-  @override
-  Widget build(BuildContext context) => Text(zeroAsDash(data), style: style,
+    this.textWidthBasis, this.textHeightBehavior, this.selectionColor,
+    this.count = true});
+  Widget _text(String shown) => Text(shown, style: style,
     textAlign: textAlign, textDirection: textDirection, softWrap: softWrap,
     overflow: overflow, maxLines: maxLines, semanticsLabel: semanticsLabel == null ? null : zeroAsDash(semanticsLabel!),
     strutStyle: strutStyle, textScaler: textScaler, locale: locale,
     textWidthBasis: textWidthBasis, textHeightBehavior: textHeightBehavior,
     selectionColor: selectionColor);
+  @override
+  Widget build(BuildContext context) {
+    final shown = zeroAsDash(data);
+    // Amounts (and only amounts) count when they change; every other text
+    // is a plain Text as before.
+    if (count && isAmountText(shown)) {
+      return CountingText(shown,
+          builder: (s) => _text(zeroAsDash(s)),
+          spanBuilder: (span) => Text.rich(span, style: style,
+              textAlign: textAlign, textDirection: textDirection,
+              softWrap: softWrap, overflow: overflow, maxLines: maxLines,
+              strutStyle: strutStyle, textScaler: textScaler, locale: locale,
+              textWidthBasis: textWidthBasis,
+              textHeightBehavior: textHeightBehavior),
+          style: style,
+          textAlign: textAlign);
+    }
+    return _text(shown);
+  }
 }

@@ -85,6 +85,7 @@ extension WalletIntegrity on Wallet {
           if ((h[i]['date'] != '' || i != 0) && !validDate(h[i]['date']) ||
               !finite(h[i]['amount']) ||
               n(h[i]['amount']) < 0 ||
+              h[i]['full'] != null && h[i]['full'] != 1 ||
               !close(h[i]['amount'], moneyRound(n(h[i]['amount']), a['cur'])) ||
               i > 0 &&
                   '${h[i]['date']}'.compareTo('${h[i - 1]['date']}') <= 0) {
@@ -130,7 +131,7 @@ extension WalletIntegrity on Wallet {
           !currencies.contains(b['cur'] ?? base) ||
           !['m', 'd'].contains(b['per'] ?? 'm')) fail('بند موازنة غير صالح');
     }
-    var goalShares = 0;
+    final goalShares = <String, int>{};
     for (final g in list('goals')) {
       if ('${g['name'] ?? ''}'.trim().isEmpty ||
           !currencies.contains(g['cur']) ||
@@ -138,7 +139,8 @@ extension WalletIntegrity on Wallet {
           n(g['target']) <= 0 ||
           !finite(g['saved'] ?? 0) ||
           n(g['saved']) < 0 ||
-          '${g['date'] ?? ''}'.isNotEmpty && !validDate(g['date'])) {
+          '${g['date'] ?? ''}'.isNotEmpty && !validDate(g['date']) ||
+          g['ic'] != null && (g['ic'] is! String || '${g['ic']}'.length > 16)) {
         fail('هدف ادخار غير صالح');
       }
       if (g['allocationMode'] != null &&
@@ -150,10 +152,17 @@ extension WalletIntegrity on Wallet {
         if (share is! int || share < 0 || share > 10000) {
           fail('نسبة تخصيص الهدف غير صالحة');
         }
-        goalShares += n(share).toInt();
+        if (g['allocationSource'] != null &&
+            !Wallet.goalSources.contains(g['allocationSource'])) {
+          fail('مصدر تخصيص الهدف غير صالح');
+        }
+        goalShares[goalSource(g)] =
+            (goalShares[goalSource(g)] ?? 0) + n(share).toInt();
       }
     }
-    if (goalShares > 10000) fail('مجموع نسب الأهداف المرتبطة يتجاوز 100٪');
+    if (goalShares.values.any((v) => v > 10000)) {
+      fail('مجموع نسب الأهداف المرتبطة يتجاوز 100٪');
+    }
     if (s['cat'] is! List ||
         list('cat').any((c) =>
             !['in', 'out'].contains(c['t']) ||

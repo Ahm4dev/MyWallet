@@ -36,7 +36,7 @@ void main() {
     await t.pumpAndSettle();
   });
   testWidgets(
-      'Settings contains only seven preferences; every subsection works and More links remain available across languages and themes',
+      'More holds the tools and the seven preferences directly; every subsection works across languages and themes',
       (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(393, 852);
@@ -107,14 +107,13 @@ void main() {
             .widget<ReferenceNavigation>(find.byType(ReferenceNavigation))
             .onChanged(5);
         await t.pumpAndSettle();
+        // 3.0.75: the settings moved onto the More page, under a heading.
         for (final title in domains) expect(find.text(title), findsOneWidget);
-        await t.ensureVisible(find.text(settings));
-        await t.tap(find.text(settings));
-        await t.pumpAndSettle();
-        for (final title in domains) expect(find.text(title), findsNothing);
+        expect(find.text(settings), findsOneWidget);
         for (final title in preferences)
           expect(find.text(title), findsOneWidget);
         expect(find.text('MyWallet'), findsOneWidget);
+        expect(find.byType(DynamicPage), findsNothing);
         expect(t.takeException(), isNull);
         if (!english)
           await t.runAsync(() async {
@@ -136,7 +135,7 @@ void main() {
           await t.pumpAndSettle();
         }
         expect(jsonEncode(home.w.s), before);
-        Navigator.of(t.element(find.byType(DynamicPage))).pop();
+        await t.drag(find.byType(ListView).first, const Offset(0, 2000));
         await t.pumpAndSettle();
         for (final title in domains) expect(find.text(title), findsOneWidget);
         await t.pumpWidget(const SizedBox());
