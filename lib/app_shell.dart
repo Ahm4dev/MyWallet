@@ -50,6 +50,16 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // Until the wallet is unlocked and read, the screen (loading, lock) uses
+    // the light/dark mode and colour theme saved from the last run, so the
+    // app never opens in light mode and then switches to dark.
+    final boot = walletBootTheme;
+    if (boot != null && !widget.testMode) {
+      if (boot['mode'] != null) wallet.s['theme'] = boot['mode'];
+      if (boot['pal'] != null && boot['pal']!.isNotEmpty) {
+        wallet.s['pal'] = boot['pal'];
+      }
+    }
     WidgetsBinding.instance.addObserver(this);
     init();
   }
@@ -292,7 +302,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     }
   }
 
-  int? _windowColor;
+  String? _windowKey;
 
   /// Plain cover shown on return while a delayed PIN lock is decided.
   bool veiled = false;
@@ -301,14 +311,20 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   /// (sent only when it changes).
   void syncWindowColor(ReferencePalette c) {
     final color = c.background;
-    if (widget.testMode || _windowColor == color.toARGB32()) return;
-    _windowColor = color.toARGB32();
-    // Saved natively too, so a recreated screen starts in these colours.
+    final mode = '${wallet.s['theme'] ?? 'auto'}',
+        pal = '${wallet.s['pal'] ?? ''}';
+    final key = '${color.toARGB32()}|$mode|$pal';
+    if (widget.testMode || _windowKey == key) return;
+    _windowKey = key;
+    // Saved natively too, so a recreated screen starts in these colours, and
+    // the next launch starts in this light/dark mode and colour theme.
     const MethodChannel('mywallet/platform').invokeMethod('windowColor', {
       'background': color.toARGB32(),
       'status': c.background.toARGB32(),
       'nav': c.surface.toARGB32(),
-      'dark': c.dark
+      'dark': c.dark,
+      'mode': mode,
+      'pal': pal
     })
         .catchError((Object e) {
       logQuiet('windowColor', e);

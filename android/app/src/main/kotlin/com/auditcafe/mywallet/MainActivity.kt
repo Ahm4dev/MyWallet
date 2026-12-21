@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Context
+import android.app.UiModeManager
 import android.content.Intent
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
@@ -51,7 +52,26 @@ class MainActivity: FlutterFragmentActivity() {
         window.decorView.systemUiVisibility = flags
     }
 
+    /**
+     * Tells Android the app's own light/dark choice (Android 12 and later).
+     * Android remembers it, so the window it shows while the app is starting
+     * is already dark (or light) as chosen in the app, not as set on the
+     * phone. "auto" follows the phone.
+     */
+    private fun applyAppNightMode(mode: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        try {
+            val ui = getSystemService(UiModeManager::class.java) ?: return
+            ui.setApplicationNightMode(when (mode) {
+                "dark" -> UiModeManager.MODE_NIGHT_YES
+                "light" -> UiModeManager.MODE_NIGHT_NO
+                else -> UiModeManager.MODE_NIGHT_AUTO
+            })
+        } catch (_: Exception) {}
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The saved colours are applied before the first frame is drawn.
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
         if (prefs.contains("windowColor")) applyWindowColor(prefs.getInt("windowColor", 0))
@@ -165,11 +185,24 @@ class MainActivity: FlutterFragmentActivity() {
                     val status = (args["status"] as Number).toLong().toInt()
                     val nav = (args["nav"] as Number).toLong().toInt()
                     val dark = args["dark"] == true
+                    val mode = args["mode"] as? String ?: "auto"
+                    val pal = args["pal"] as? String ?: ""
                     applyWindowColor(color)
-                    getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE).edit()
+                    val ui = getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
+                    val modeChanged = ui.getString("mode", null) != mode
+                    ui.edit()
                         .putInt("windowColor", color).putInt("statusColor", status)
-                        .putInt("navColor", nav).putBoolean("dark", dark).apply()
+                        .putInt("navColor", nav).putBoolean("dark", dark)
+                        .putString("mode", mode).putString("pal", pal).apply()
+                    if (modeChanged) applyAppNightMode(mode)
                     result.success(null)
+                }
+                "bootTheme" -> {
+                    val ui = getSharedPreferences("mywallet_ui", Context.MODE_PRIVATE)
+                    if (!ui.contains("mode")) result.success(null)
+                    else result.success(mapOf(
+                        "mode" to ui.getString("mode", "auto"),
+                        "pal" to ui.getString("pal", "")))
                 }
                 "secure" -> {
                     if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

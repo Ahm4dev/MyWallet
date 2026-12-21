@@ -60,8 +60,25 @@ part 'accounts_pages.dart';
 part 'goals_gold_pages.dart';
 part 'budget_report_pages.dart';
 
+/// Light/dark mode and colour theme from the last run (kept by Android
+/// outside the encrypted wallet), used until the wallet has been read.
+Map<String, String>? walletBootTheme;
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final saved = await const MethodChannel('mywallet/platform')
+        .invokeMapMethod<String, Object?>('bootTheme')
+        .timeout(const Duration(milliseconds: 300));
+    if (saved != null) {
+      walletBootTheme = {
+        for (final e in saved.entries)
+          if (e.value is String) e.key: e.value as String
+      };
+    }
+  } catch (_) {
+    // No saved mode yet (first run) or no answer: start as before.
+  }
   runApp(const WalletApp());
 }
 
