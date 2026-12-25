@@ -9,7 +9,7 @@ class ScrollingPageScaffold extends StatefulWidget {
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
   final Widget? bottomNavigationBar;
-  final bool extendBody;
+  final bool extendBody, visibleOnly;
   final bool? resizeToAvoidBottomInset;
   final Future<void> Function()? onRefresh;
   final GestureDragEndCallback? onHorizontalDragEnd;
@@ -24,6 +24,7 @@ class ScrollingPageScaffold extends StatefulWidget {
       this.padding = const EdgeInsets.fromLTRB(12, 0, 12, 124),
       this.bottomNavigationBar,
       this.extendBody = false,
+      this.visibleOnly = false,
       this.resizeToAvoidBottomInset,
       this.onRefresh,
       this.onHorizontalDragEnd,
@@ -80,6 +81,9 @@ class _ScrollingPageScaffoldState extends State<ScrollingPageScaffold> {
     final inset = padding.resolve(Directionality.of(context));
     Widget page = ListView(
         controller: _scroll,
+        // The first picture of the app builds only what is on the screen.
+        scrollCacheExtent:
+            widget.visibleOnly ? const ScrollCacheExtent.pixels(0) : null,
         padding: EdgeInsets.only(bottom: inset.bottom),
         children: [
           SizedBox(

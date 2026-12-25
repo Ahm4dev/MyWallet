@@ -1,4 +1,5 @@
 import 'zero_display.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'reference_palette.dart';
 import 'reference_ui.dart';
@@ -15,20 +16,29 @@ class ReferenceToggle extends StatelessWidget {
       // Visual stays 50x30; the touch area grows to 48dp tall.
       child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => onChanged(!value),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged(!value);
+          },
           child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 9),
               child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
               width: 50,
               height: 30,
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                   color: value
                       ? ReferencePalette.of(c).primary
-                      : ReferencePalette.of(c).border,
+                      // Visible on cards and on the panels inside them.
+                      : ReferencePalette.of(c).dark
+                          ? const Color(0xff64748b)
+                          : ReferencePalette.of(c).borderStrong,
                   borderRadius: BorderRadius.circular(99)),
-              child: Align(
+              child: AnimatedAlign(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
                   alignment: value
                       ? AlignmentDirectional.centerEnd
                       : AlignmentDirectional.centerStart,
@@ -68,7 +78,7 @@ class ReferenceSettingRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 64),
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-              border: border
+              border: border && !_LastRow.of(c)
                   ? Border(
                       bottom: BorderSide(color: ReferencePalette.of(c).border))
                   : null),
@@ -94,6 +104,15 @@ class ReferenceSettingRow extends StatelessWidget {
               Flexible(flex: 0, child: control!)
             ]
           ])));
+}
+
+/// The last row of a card needs no line under it.
+class _LastRow extends InheritedWidget {
+  const _LastRow({super.key, required super.child});
+  static bool of(BuildContext c) =>
+      c.getInheritedWidgetOfExactType<_LastRow>() != null;
+  @override
+  bool updateShouldNotify(_LastRow old) => false;
 }
 
 class ReferenceSection extends StatelessWidget {
@@ -137,7 +156,12 @@ class ReferenceSection extends StatelessWidget {
                       fontWeight: descriptionWeight,
                       height: 1.65,
                       color: ReferencePalette.of(c).muted))),
-        ...children
+        for (var i = 0; i < children.length; i++)
+          i == children.length - 1 &&
+                  (children[i] is ReferenceDetailRow ||
+                      children[i] is ReferenceSettingRow)
+              ? _LastRow(key: children[i].key, child: children[i])
+              : children[i]
       ]));
 }
 
@@ -210,8 +234,11 @@ class ReferenceDetailRow extends StatelessWidget {
       child: Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
-              border: Border(
-                  bottom: BorderSide(color: ReferencePalette.of(c).border))),
+              border: _LastRow.of(c)
+                  ? null
+                  : Border(
+                      bottom:
+                          BorderSide(color: ReferencePalette.of(c).border))),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             icon,
             const SizedBox(width: 10),

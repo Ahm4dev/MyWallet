@@ -61,6 +61,9 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
   String value(String key) => fields[key]?.text ?? '';
   void put(String key, dynamic val) => fields[key] = TextEditingController(
       text: val is num ? formatEntryValue(val) : '${val ?? ''}');
+  /// Without the tails of binary fractions (3.3000000000000003).
+  static String gramsText(double v) =>
+      formatEntryValue(v.toStringAsFixed(8));
   String decimal(dynamic v) => n(v) == 0 ? '' : formatEntryValue(n(v) / 100);
   @override
   void initState() {
@@ -127,7 +130,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
       final lot = widget.lot!;
       currency = '${a?['cur'] ?? w.base}';
       account = '${a?['acc'] ?? liquidAccounts.keys.firstOrNull ?? ''}';
-      put('g', a?['g'] ?? w.remainingGold(lot));
+      put('g', a?['g'] ?? gramsText(w.remainingGold(lot)));
       put('amt', a == null ? '' : decimal(a['amt']));
       put('date', a?['date'] ?? today);
       put('note', a?['note']);
@@ -779,14 +782,14 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
         DisplayText('${widget.lot!['n'] ?? t('قطعة ذهب', 'Gold lot')}',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
         DisplayText(
-            '${w.remainingGold(widget.lot!)} ${t('جم · عيار', 'g · karat')} ${widget.lot!['k']}',
+            '${gramsText(w.remainingGold(widget.lot!))} ${t('جم · عيار', 'g · karat')} ${widget.lot!['k']}',
             style: TextStyle(fontSize: 11, color: colors.muted))
       ]),
       label('الجرامات المباعة', 'Grams sold'),
       input('g', number: true),
       ReferenceButton(
           onPressed: () => fields['g']!.text =
-              formatEntryValue(w.remainingGold(widget.lot!)),
+              gramsText(w.remainingGold(widget.lot!)),
           child: DisplayText(t('بيع كامل المتبقي', 'Sell all remaining'),
               style: const TextStyle(fontSize: 13))),
       label('حساب استلام المبلغ', 'Receiving account'),
@@ -809,7 +812,7 @@ class _ReferenceEntrySheetState extends State<ReferenceEntrySheet> {
       if (preview.isNotEmpty)
         panel([
           DisplayText(
-              '${t('الوزن المتبقي', 'Remaining weight')} · ${preview['remaining']} ${t('جم', 'g')} | ${t('تكلفة الجزء المباع', 'Cost of sold portion')} · ${widget.money(preview['cost'], cur)} | ${t('الربح المحقق', 'Realized gain')} · ${widget.money(preview['gain'], cur)}',
+              '${t('الوزن المتبقي', 'Remaining weight')} · ${gramsText(n(preview['remaining']))} ${t('جم', 'g')} | ${t('تكلفة الجزء المباع', 'Cost of sold portion')} · ${widget.money(preview['cost'], cur)} | ${t('الربح المحقق', 'Realized gain')} · ${widget.money(preview['gain'], cur)}',
               style: TextStyle(
                   fontSize: 12, height: 1.5, color: colors.textSecondary))
         ])

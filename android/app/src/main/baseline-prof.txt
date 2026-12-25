@@ -1,0 +1,6 @@
+# Code that runs while the app opens: Android compiles it ahead of time
+# instead of interpreting it on the first launches.
+Lcom/auditcafe/mywallet/**;
+HSPLcom/auditcafe/mywallet/**->**(**)**
+Lio/flutter/**;
+HSPLio/flutter/**->**(**)**

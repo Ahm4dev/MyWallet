@@ -70,12 +70,13 @@ extension _AccountsPageSections on _HomeState {
                           : 'Total accounts'),
                   total == null || gold == null ? '—' : money(total + gold)),
             if (totals.length > 1 && currencyTotals.isNotEmpty)
-              Row(children: [
+              EqualRow(children: [
                 for (final e in currencyTotals)
                   Expanded(
                       key: ValueKey('acc-hero-cur-${e.key}'),
                       child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: EdgeInsetsDirectional.only(
+                              start: e.key == currencyTotals.first.key ? 0 : 8),
                           child: smallMetric('',
                               '${OriginalData.values['flags'][e.key] ?? ''} ${fmt(e.value, e.key)}')))
               ]),
@@ -135,11 +136,14 @@ extension _AccountsPageSections on _HomeState {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                   fontSize: 15, fontWeight: FontWeight.w800))),
-                      ReferenceMoneyText(symbol(group.key),
-                          style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: ReferencePalette.of(context).muted))
+                      const SizedBox(width: 8),
+                      // Everything in this currency: available and reserved.
+                      ReferenceMoneyText(
+                          fmt(group.value.fold(0.0, (v, a) => v + w.balance(a)),
+                              group.key),
+                          key: ValueKey('currency-total-${group.key}'),
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w800))
                     ]),
                   if (grouped.length > 1)
                     Divider(height: 10, color: ReferenceStyle.line(context)),
@@ -157,47 +161,24 @@ extension _AccountsPageSections on _HomeState {
     ];
   }
 
-  Widget purposeTotals(String available, String reserved) =>
-      LayoutBuilder(builder: (context, box) {
-        double width(String label, String value) {
-          final lp = TextPainter(
-                  text: TextSpan(
-                      text: label,
-                      style:
-                          const TextStyle(fontFamily: 'Cairo', fontSize: 11)),
-                  textDirection: TextDirection.rtl)
-                ..layout(),
-              mp = TextPainter(
-                  text: TextSpan(
-                      text: value,
-                      style: const TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800)),
-                  textDirection: TextDirection.ltr)
-                ..layout();
-          return (lp.width + mp.width + 8) *
-                  MediaQuery.textScalerOf(context).scale(1) +
-              22;
-        }
+  /// Like the transactions page: a plus before money coming in.
+  String signed(double v, String cur) => '${v > 0 ? '+' : ''}${fmt(v, cur)}';
 
-        final a = tr('متاح', 'Available'),
-            b = tr('مجنب للادخار', 'Reserved savings'),
-            aw = width(a, available),
-            bw = width(b, reserved),
-            together = aw + bw + 8 <= box.maxWidth,
-            extra = together ? (box.maxWidth - aw - bw - 8) / 2 : 0.0;
-        return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Wrap(spacing: 8, runSpacing: 8, children: [
-              SizedBox(
-                  width: together ? aw + extra : box.maxWidth,
-                  child: purposeTotal(a, available)),
-              SizedBox(
-                  width: together ? bw + extra : box.maxWidth,
-                  child: purposeTotal(b, reserved))
-            ]));
-      });
+  String statementLine(Map t) => [
+        for (final part in [t['note'], t['tm']])
+          if ('${part ?? ''}'.isNotEmpty) isolateText('$part')
+      ].join(' · ');
+
+  /// Two tiles of the same width and height, whatever the amounts are.
+  Widget purposeTotals(String available, String reserved) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: EqualRow(children: [
+        Expanded(child: purposeTotal(tr('متاح', 'Available'), available)),
+        const SizedBox(width: 8),
+        Expanded(
+            child:
+                purposeTotal(tr('مجنب للادخار', 'Reserved savings'), reserved))
+      ]));
 
   Widget accountPanel(Data a) => KeyedSubtree(
       key: ValueKey('row-acc-${a['id']}'), child: _accountPanel(a));
@@ -206,7 +187,7 @@ extension _AccountsPageSections on _HomeState {
         reserved = w.reserved(a),
         first = '$monthNow-01',
         before =
-            dateKey(DateTime.parse(first).subtract(const Duration(days: 1)));
+            shiftDate(first, -1);
     // Same figures for every account card, so one cash() call per build.
     final flow = rows(w.cash(first, today,
                 includeSavings: true, incomePeriod: true)['rows'])
@@ -264,7 +245,7 @@ extension _AccountsPageSections on _HomeState {
                               style: TextStyle(
                                   fontSize: 11,
                                   color: ReferencePalette.of(context).muted)),
-                          DisplayText(plain(bal, a['cur']),
+                          ReferenceMoneyText(plain(bal, a['cur']),
                               style: const TextStyle(
                                   fontSize: 17, fontWeight: FontWeight.w800)),
                         ])
@@ -321,9 +302,9 @@ extension _AccountsPageSections on _HomeState {
                                         fontSize: 11,
                                         color: ReferencePalette.of(context)
                                             .muted)),
-                                DisplayText(
+                                ReferenceMoneyText(
                                     '${(pair[0] == tr('مقبوضات', 'Receipts') || pair[0] == tr('تسويات', 'Adjustments')) && n(pair[1]) > 0 ? '+' : ''}${plain(pair[1], a['cur'])}',
-                                    textDirection: TextDirection.ltr,
+                                    textAlign: TextAlign.center,
                                     style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
@@ -478,8 +459,8 @@ extension _AccountsPageSections on _HomeState {
                           fontWeight: FontWeight.w700,
                           color: colors.muted)),
                   ReferenceMoneyText(
-                      fmt(group.value.fold(0.0, (v, e) => v + n(e['d']) * sign),
-                          a['cur']),
+                      signed(group.value
+                          .fold(0.0, (v, e) => v + n(e['d']) * sign), a['cur']),
                       style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
@@ -501,7 +482,12 @@ extension _AccountsPageSections on _HomeState {
                         const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
                     decoration: BoxDecoration(
                         border:
-                            Border(bottom: BorderSide(color: colors.border))),
+                            identical(group.key, groups.keys.last) &&
+                                    identical(e, group.value.last)
+                                ? null
+                                : Border(
+                                    bottom:
+                                        BorderSide(color: colors.border))),
                     child: Row(children: [
                       Container(
                           width: 36,
@@ -523,19 +509,25 @@ extension _AccountsPageSections on _HomeState {
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            DisplayText('${e['ds']}',
+                            DisplayText(
+                                e['t']['type'] == 'tr'
+                                    ? '${e['ds']}'
+                                    : catName('${e['ds']}'),
                                 style: const TextStyle(
                                     fontSize: 14, fontWeight: FontWeight.w700)),
-                            DisplayText(
-                                '${e['t']['date']} ${e['t']['tm'] ?? ''}${'${e['t']['note'] ?? ''}'.isEmpty ? '' : ' · ${e['t']['note']}'}',
-                                style: TextStyle(
-                                    fontSize: 10.5, color: colors.muted))
+                            // The day is in the heading above.
+                            if (statementLine(e['t']) case final line
+                                when line.isNotEmpty)
+                              DisplayText(line,
+                                  style: TextStyle(
+                                      fontSize: 11, color: colors.muted))
                           ])),
                       const SizedBox(width: 8),
                       Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            ReferenceMoneyText(fmt(n(e['d']) * sign, a['cur']),
+                            ReferenceMoneyText(
+                                signed(n(e['d']) * sign, a['cur']),
                                 style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,

@@ -151,9 +151,9 @@ void main() {
     expect(find.byKey(const Key('debt-lent-icon')), findsOneWidget);
     expect(find.byKey(const Key('debt-borrowed-icon')), findsOneWidget);
     expect(t.widget<Icon>(find.byKey(const Key('debt-lent-icon'))).icon,
-        Icons.call_made);
+        Icons.south_west);
     expect(t.widget<Icon>(find.byKey(const Key('debt-borrowed-icon'))).icon,
-        Icons.call_received);
+        Icons.north_east);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();

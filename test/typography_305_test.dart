@@ -86,8 +86,7 @@ void main() {
                 : 2;
         home.accTab = route == 'goals' ? 1 : 2;
         home.reportTab = 0;
-        home.monthCumulative = !route.endsWith('daily');
-        home.reportCumulative = !route.endsWith('daily');
+        home.flowCumulative = !route.endsWith('daily');
       });
       await tester.pumpAndSettle();
       await capture(route);

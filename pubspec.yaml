@@ -1,7 +1,7 @@
 name: mywallet_flutter
 description: Native Flutter migration of MyWallet 2.6.138
 publish_to: none
-version: 3.0.92+492
+version: 3.1.214+507
 
 environment:
   sdk: ^3.14.0

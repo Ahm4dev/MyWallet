@@ -1,6 +1,7 @@
 import 'zero_display.dart';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:material_ui/material_ui.dart';
+import 'app_notice.dart';
 import 'engine.dart';
 import 'currency_display.dart';
 import 'original_metadata.dart';
@@ -110,7 +111,7 @@ class _SetupScreenState extends State<SetupScreen> {
         }
       });
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = cleanError(e, english: english));
     }
     if (mounted) setState(() => busy = false);
   }
@@ -135,7 +136,8 @@ class _SetupScreenState extends State<SetupScreen> {
                     ? IconButton(
                         onPressed: () =>
                             setState(() => step = step == 3 ? 1 : 0),
-                        icon: const Icon(Icons.chevron_right))
+                        icon: Icon(
+                            english ? Icons.chevron_left : Icons.chevron_right))
                     : null),
             const Spacer(),
             for (var i = 0; i < 3; i++)

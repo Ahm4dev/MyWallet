@@ -6,16 +6,14 @@ extension _BudgetReportPageSections on _HomeState {
     final from = '${range['from']}',
         to = '${range['to']}',
         fullTo = '${range['fullTo']}',
-        start = DateTime.parse(from),
-        end = DateTime.parse(to),
-        fullDays = DateTime.parse(fullTo).difference(start).inDays + 1,
-        days = end.difference(start).inDays + 1;
+        fullDays = daysBetween(from, fullTo) + 1,
+        days = daysBetween(from, to) + 1;
     if (days <= 0) return [];
     final count = fullDays > days && fullDays <= 62 ? fullDays : days,
         result = <Data>[];
     if (count <= 62) {
       for (var i = 0; i < count; i++) {
-        final date = dateKey(start.add(Duration(days: i))), v = q['d'][date];
+        final date = shiftDate(from, i), v = q['d'][date];
         result.add({
           'date': date,
           'label': int.parse(date.substring(8)).toString(),
@@ -386,6 +384,11 @@ extension _BudgetReportPageSections on _HomeState {
     ];
   }
 
+  /// A share as a whole percent; a small one is "<1%", not nothing.
+  String shareText(double share) => share > 0 && share < .005
+      ? '\u2066<1%\u2069'
+      : '${(share * 100).round()}%';
+
   Widget referenceComparison(String label, dynamic current, dynamic previous) {
     final color = label == tr('المصروفات', 'Expenses')
         ? ReferencePalette.of(context).expense
@@ -412,8 +415,9 @@ extension _BudgetReportPageSections on _HomeState {
                 padding: const EdgeInsets.only(top: 5),
                 child: Row(children: [
                   SizedBox(
-                      width: 52,
+                      width: MediaQuery.textScalerOf(context).scale(52),
                       child: DisplayText('${row[0]}',
+                          maxLines: 1,
                           style: TextStyle(
                               fontSize: 12,
                               color: ReferencePalette.of(context).muted,
@@ -467,10 +471,7 @@ extension _BudgetReportPageSections on _HomeState {
         // income-versus-expenses card.
         periodDays = range['empty'] == true
             ? 0
-            : DateTime.parse('${range['fullTo']}')
-                    .difference(DateTime.parse(from))
-                    .inDays +
-                1,
+            : daysBetween(from, '${range['fullTo']}') + 1,
         earned = income == null
             ? null
             : periodDays > 0 && elapsed > 0 && elapsed < periodDays
@@ -483,8 +484,8 @@ extension _BudgetReportPageSections on _HomeState {
         outTx = txs.where((t) => t['type'] == 'out').toList()
           ..sort((a, b) => w.txBase(b).compareTo(w.txBase(a))),
         inTx = txs.where((t) => t['type'] == 'in').toList();
-    Widget amountRow(String label, dynamic v, {Color? color}) =>
-        referenceReportRow(label, v, color: color);
+    Widget amountRow(String label, dynamic v, {Color? color, bool last = false}) =>
+        referenceReportRow(label, v, color: color, last: last);
     Widget breakdown(Map data, double total, {bool income = false}) {
       final entries = data.entries.toList()
         ..sort((a, b) => n(b.value).compareTo(n(a.value)));
@@ -524,7 +525,7 @@ extension _BudgetReportPageSections on _HomeState {
                         const SizedBox(width: 12),
                         DisplayText(
                             total > 0
-                                ? '${(n(e.value) / total * 100).round()}%'
+                                ? shareText(n(e.value) / total)
                                 : '—',
                             style: TextStyle(
                                 fontSize: 11,
@@ -551,22 +552,22 @@ extension _BudgetReportPageSections on _HomeState {
               const ReferenceReportIcon(0),
               const SizedBox(width: 4),
               Flexible(
-                  child: DisplayText(tr('الملخص', 'Summary'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis))
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown, child: DisplayText(tr('الملخص', 'Summary'))))
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const ReferenceReportIcon(1),
               const SizedBox(width: 4),
               Flexible(
-                  child: DisplayText(tr('التدفقات', 'Cash flows'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis))
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown, child: DisplayText(tr('التدفقات', 'Cash flows'))))
             ]),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const ReferenceReportIcon(2),
               const SizedBox(width: 4),
               Flexible(
-                  child: DisplayText(tr('المركز المالي', 'Position'),
-                      maxLines: 1, overflow: TextOverflow.ellipsis))
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown, child: DisplayText(tr('المركز المالي', 'Position'))))
             ])
           ],
           selected: reportTab,
@@ -595,7 +596,7 @@ extension _BudgetReportPageSections on _HomeState {
                 '${tr('نسبة فائض الإيرادات', 'Income surplus ratio')} ${percent(ratio)}',
                 style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 12),
-            Row(children: [
+            EqualRow(children: [
               Expanded(
                   child: InkWell(
                       onTap: () => drillTransactions(type: 'in'),
@@ -693,7 +694,7 @@ extension _BudgetReportPageSections on _HomeState {
         [
           tr('🔥 أعلى يوم إنفاقًا', '🔥 Highest spending day'),
           days.isEmpty ? '—' : plain(days.first.value['o']),
-          days.isEmpty ? '—' : days.first.key
+          days.isEmpty ? '—' : showDate(days.first.key)
         ],
         [
           tr('⬆️ أكبر مصروف', '⬆️ Largest expense'),
@@ -772,7 +773,8 @@ extension _BudgetReportPageSections on _HomeState {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
               reportHeading(tr('المقارنة', 'Comparison')),
-              DisplayText('${range['pf']} → ${range['pt']}',
+              DisplayText(
+                  '${showDate(range['pf'])} – ${showDate(range['pt'])}',
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -804,44 +806,16 @@ extension _BudgetReportPageSections on _HomeState {
                 referenceComparison('${row[0]}', row[1], row[2])
             ])));
       }
-      final forecast = SpendingForecast.month(w,
-          accounts: accounts,
-          categories: cats,
-          currencies: curs,
-          archived: arch);
       result.add(ReferenceCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         reportHeading(tr('الإيرادات والمصروفات', 'Income and expenses')),
-        ReferenceSegments(
-            fontSize: 14,
-            labels: [
-              DisplayText(tr('تراكمي', 'Cumulative')),
-              DisplayText(tr('يومي', 'Daily'))
-            ],
-            selected: reportCumulative ? 0 : 1,
-            onChanged: (i) => refreshView(() => reportCumulative = i == 0)),
-        const SizedBox(height: 10),
-        if (n(q['n']) > 0)
-          ReferenceFlowChart(
-              daily: reportBuckets(range, q),
-              onDay: (day) => drillTransactions(from: day, to: day),
-              format: (v) => fmt(v),
-              english: en,
-              cumulative: reportCumulative,
-              tall: true,
-              hidden: w.s['hide'] == 1,
-              hindi: !en && w.s['nfmt'] == 'hindi',
-              onAdd: () => transactionForm(),
-              forecast: month == monthNow ? rows(forecast?['daily']) : [])
-        else
-          referenceReportEmpty('لا بيانات كافية للرسم', 'No data for chart'),
-        kv(tr('توقع المصروفات بنهاية الشهر', 'Projected month-end spending'),
-            money(month == monthNow ? (forecast?['total']) : null),
-            labelSize: 12,
-            labelColor: ReferencePalette.of(context).muted,
-            valueSize: 15,
-            valueWeight: FontWeight.w800)
+        flowChartBlock(range, q,
+            accounts: accounts,
+            categories: cats,
+            currencies: curs,
+            archived: arch,
+            withForecast: month == monthNow)
       ])));
       final chartCats = reportIncomeCategories
               ? Map<String, dynamic>.from(q['ci'])
@@ -996,7 +970,8 @@ extension _BudgetReportPageSections on _HomeState {
       result.add(ReferenceCard(
           child: Column(children: [
         reportHeading(tr('أكبر المصروفات', 'Largest expenses')),
-        ...outTx.take(5).map(txTile)
+        for (final (i, t) in outTx.take(5).indexed)
+          txTile(t, last: i == min(5, outTx.length) - 1)
       ])));
     } else if (reportTab == 1) {
       result.add(ReferenceCard(
@@ -1019,7 +994,7 @@ extension _BudgetReportPageSections on _HomeState {
                     fontWeight: FontWeight.w400,
                     color: Colors.white70)),
             const SizedBox(height: 12),
-            Row(children: [
+            EqualRow(children: [
               Expanded(
                   child: smallMetric(tr('المقبوضات النقدية', 'Cash receipts'),
                       cash['in'] == null ? '—' : '+${plain(cash['in'])}')),
@@ -1062,7 +1037,8 @@ extension _BudgetReportPageSections on _HomeState {
         if (n(cash['rounding']) != 0)
           amountRow(tr('فروق التقريب', 'Rounding'), cash['rounding']),
         amountRow(
-            tr('🎯 رصيد النقدية آخر الفترة', '🎯 Closing cash'), cash['close'])
+            tr('🎯 رصيد النقدية آخر الفترة', '🎯 Closing cash'), cash['close'],
+            last: true)
       ])));
       final details = w.cashFlowDetails(from, to,
           accounts: accounts,
@@ -1070,7 +1046,8 @@ extension _BudgetReportPageSections on _HomeState {
           archived: arch,
           english: en,
           incomePeriod: true,
-          categoryLabel: catName);
+          categoryLabel: catName,
+          categoryIcon: catIcon);
       if (details['invalid'] != true)
         for (final side in ['in', 'out'])
           result.add(ReferenceCard(
@@ -1078,8 +1055,8 @@ extension _BudgetReportPageSections on _HomeState {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                 reportHeading(side == 'in'
-                    ? tr('المقبوضات حسب النوع', 'Receipts by type')
-                    : tr('المدفوعات حسب النوع', 'Payments by type')),
+                    ? tr('⬇️ المقبوضات حسب النوع', '⬇️ Receipts by type')
+                    : tr('⬆️ المدفوعات حسب النوع', '⬆️ Payments by type')),
                 if ((details[side] as Map).isEmpty)
                   referenceReportEmpty(
                       side == 'in'
@@ -1088,12 +1065,15 @@ extension _BudgetReportPageSections on _HomeState {
                       side == 'in'
                           ? 'No receipts in this period'
                           : 'No payments in this period'),
-                for (final entry
+                for (final (i, entry)
                     in (Map<String, dynamic>.from(details[side])
                         .entries
                         .toList()
-                      ..sort((a, b) => n(b.value).compareTo(n(a.value)))))
-                  amountRow(entry.key,
+                      ..sort((a, b) => n(b.value).compareTo(n(a.value))))
+                        .indexed)
+                  amountRow(
+                      '${details['icons'][side][entry.key] ?? '⚖️'} ${entry.key}',
+                      last: i == (details[side] as Map).length - 1,
                       side == 'in' ? n(entry.value) : -n(entry.value),
                       color: side == 'in'
                           ? ReferencePalette.of(context).income
@@ -1122,7 +1102,7 @@ extension _BudgetReportPageSections on _HomeState {
                     fontWeight: FontWeight.w400,
                     color: Colors.white70)),
             const SizedBox(height: 12),
-            Row(children: [
+            EqualRow(children: [
               Expanded(
                   child: smallMetric(
                       tr('الأصول', 'Assets'), reportNumber(v('assets')))),

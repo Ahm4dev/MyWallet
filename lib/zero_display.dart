@@ -18,6 +18,15 @@ String zeroAsDash(String value) {
   return value;
 }
 
+final _otherDirection = RegExp(r'[0-9٠-٩۰-۹A-Za-z\u00c0-\u024f]');
+
+/// [part] kept together when it is joined with other texts in one line
+/// (note · bank · time). Without it, Latin letters and digits of neighbouring
+/// parts merge into one left-to-right run and the parts change places.
+String isolateText(String part) => part.contains(_otherDirection)
+    ? '\u2068$part\u2069'
+    : part;
+
 class DisplayText extends StatelessWidget {
   final String data;
   final TextStyle? style;

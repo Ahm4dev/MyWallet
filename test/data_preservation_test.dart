@@ -94,7 +94,11 @@ void main() {
     final box = tester.getRect(plot);
     await tester.tapAt(Offset(box.right - 25, box.center.dy));
     await tester.pump();
-    expect(find.text('300 · 120'), findsOneWidget);
+    // Each amount carries its own name.
+    expect(find.text('Income '), findsOneWidget);
+    expect(find.textContaining('300'), findsOneWidget);
+    expect(find.text('Expenses '), findsOneWidget);
+    expect(find.textContaining('120'), findsOneWidget);
     await tester.tap(find.text('View transactions'));
     expect(day, '2026-12-02');
     expect(tester.takeException(), isNull);

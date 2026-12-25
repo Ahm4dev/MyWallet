@@ -1,10 +1,19 @@
 import 'engine.dart';
+import 'original_metadata.dart';
+
+/// Text as it is searched: the same for أحمد and احمد, مكة and مكه, ١٢ and 12.
+String searchText(String text) => asciiDigits(text)
+    .toLowerCase()
+    .replaceAll(RegExp('[\u064B-\u0652\u0640\u200e\u200f\u2066-\u2069]'), '')
+    .replaceAll(RegExp('[أإآٱ]'), 'ا')
+    .replaceAll('ى', 'ي')
+    .replaceAll('ة', 'ه');
 
 /// Query rules matched to the original fList and walletCashDetails implementations.
 extension ReferenceQueries on Wallet {
   List<Data> filteredTransactions(String from, String to,
       {Data options = const {}}) {
-    final text = '${options['query'] ?? ''}'.trim().toLowerCase(),
+    final text = searchText('${options['query'] ?? ''}'.trim()),
         type = '${options['type'] ?? 'all'}',
         accountId = '${options['acc'] ?? ''}',
         category = '${options['cat'] ?? ''}',
@@ -18,6 +27,16 @@ extension ReferenceQueries on Wallet {
           for (var i = 0; i < snapshot.length; i++)
             '${snapshot[i]['id']}': i
         };
+    // Categories are stored under their Arabic names; the English interface
+    // shows, and searches, these.
+    final englishNames = {
+      if (text.isNotEmpty && s['lang'] == 'en') ...{
+        for (final e in (OriginalData.values['english'] as Map).entries)
+          e.key: e.value,
+        for (final c in list('cat'))
+          if (c['en'] != null) c['n']: c['en']
+      }
+    };
     double? limit(String key) {
       final raw = '${options[key] ?? ''}'.trim();
       return raw.isEmpty ? null : moneyRound(amount(raw), base);
@@ -26,7 +45,7 @@ extension ReferenceQueries on Wallet {
     final minimum = limit('min'), maximum = limit('max');
     // Income received in the period but moved to a later month.
     final deferredOnly = options['cashFlow'] == 'deferred';
-    final list = snapshot.where((t) {
+    final found = snapshot.where((t) {
       if (deferredOnly &&
           (t['type'] != 'in' || incomeDate(t).compareTo(to) <= 0)) return false;
       final date = !deferredOnly &&
@@ -56,8 +75,8 @@ extension ReferenceQueries on Wallet {
             maximum != null && value > maximum) return false;
       }
       if (text.isNotEmpty &&
-          !'${t['cat'] ?? ''} ${t['note'] ?? ''} ${account(t['acc'])?['name'] ?? ''} ${account(t['to'])?['name'] ?? ''}'
-              .toLowerCase()
+          !searchText(
+                  '${t['cat'] ?? ''} ${englishNames[t['cat']] ?? ''} ${t['note'] ?? ''} ${account(t['acc'])?['name'] ?? ''} ${account(t['to'])?['name'] ?? ''}')
               .contains(text)) return false;
       if (accounts.isNotEmpty &&
               !accounts.contains(t['acc']) &&
@@ -90,7 +109,7 @@ extension ReferenceQueries on Wallet {
       return true;
     }).map((t) => Map<String, dynamic>.from(t)).toList();
     final sort = '${options['sort'] ?? 'new'}';
-    list.sort((a, b) {
+    found.sort((a, b) {
       if (['big', 'small', 'hi', 'lo'].contains(sort)) {
         double? value(Data t) {
           try {
@@ -126,7 +145,7 @@ extension ReferenceQueries on Wallet {
               ? order['${a['id']}']!.compareTo(order['${b['id']}']!)
               : order['${b['id']}']!.compareTo(order['${a['id']}']!);
     });
-    return list;
+    return found;
   }
 
   Data cashFlowDetails(String from, String to,
@@ -136,7 +155,8 @@ extension ReferenceQueries on Wallet {
       bool archived = true,
       bool english = false,
       bool incomePeriod = false,
-      String Function(String)? categoryLabel}) {
+      String Function(String)? categoryLabel,
+      String Function(String name, String type)? categoryIcon}) {
     final totals = cash(from, to,
             accounts: accounts,
             currencies: currencies,
@@ -144,7 +164,9 @@ extension ReferenceQueries on Wallet {
             archived: archived,
             incomePeriod: incomePeriod),
         receipts = <String, double>{},
-        payments = <String, double>{};
+        payments = <String, double>{},
+        // An icon for every line of each side, under the same label.
+        icons = {'in': <String, String>{}, 'out': <String, String>{}};
     if (totals['invalid'] == true)
       return {'invalid': true, 'in': receipts, 'out': payments};
     final selected = {
@@ -189,6 +211,25 @@ extension ReferenceQueries on Wallet {
           : categoryLabel?.call(category) ?? category;
     }
 
+    String icon(Data t, bool positive) {
+      if (t['saleId'] != null) return '🥇';
+      if (t['debtId'] != null || t['debt'] != null) return '🤝';
+      if (t['type'] == 'tr') {
+        final type = account(t['to'])?['type'];
+        return type == 'gold' || t['lot'] != null
+            ? '🥇'
+            : type == 'pre'
+                ? '🗓️'
+                : type == 'acr'
+                    ? '🧾'
+                    : '🔁';
+      }
+      if (t['feeFor'] != null) return '💸';
+      return categoryIcon?.call(
+              '${t['cat'] ?? ''}', '${t['type'] ?? (positive ? 'in' : 'out')}') ??
+          '📦';
+    }
+
     void add(Data entry, dynamic id, double delta) {
       final a = selected['$id'];
       if (a == null || delta == 0) return;
@@ -202,6 +243,7 @@ extension ReferenceQueries on Wallet {
           map = positive ? receipts : payments,
           key = label(entry, positive);
       map[key] = (map[key] ?? 0) + value;
+      icons[positive ? 'in' : 'out']![key] ??= icon(entry, positive);
     }
 
     for (final t in transactions) {
@@ -226,7 +268,12 @@ extension ReferenceQueries on Wallet {
       if (difference != 0)
         map[text('فروق التقريب', 'Rounding difference')] = difference;
     }
-    return {'invalid': false, 'in': receipts, 'out': payments};
+    return {
+      'invalid': false,
+      'in': receipts,
+      'out': payments,
+      if (categoryIcon != null) 'icons': icons
+    };
   }
 }
 

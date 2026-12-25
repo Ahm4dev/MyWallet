@@ -317,8 +317,23 @@ class GoldMarket {
     }
     result = {...result, 'v': 2, 'at': now, 'stale': false, 'fromCache': false};
     if (cache != null) {
+      // A short history (the last 30 days) adds to the kept one, never
+      // replaces it: zakat needs the prices of past years.
+      final kept = result['partial'] == true && previous != null
+          ? {
+              ...result,
+              'bars': ({
+                for (final b in [
+                  ...rows(previous['bars']),
+                  ...rows(result['bars'])
+                ])
+                  '${b['date']}': b
+              }.values.toList()
+                ..sort((a, b) => '${a['date']}'.compareTo('${b['date']}')))
+            }
+          : result;
       final temporary = File('${cache!.path}.pending');
-      await temporary.writeAsString(jsonEncode(result), flush: true);
+      await temporary.writeAsString(jsonEncode(kept), flush: true);
       await temporary.rename(cache!.path);
     }
     return result;

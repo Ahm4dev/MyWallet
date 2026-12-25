@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'engine.dart';
 
 /// Installment schedules for receivables and payables.
@@ -10,7 +11,7 @@ const debtPlanEvery = ['w', 'm', 'q'];
 
 String addDebtPeriods(String start, String every, int k) {
   final d = DateTime.parse(start);
-  if (every == 'w') return dateKey(d.add(Duration(days: 7 * k)));
+  if (every == 'w') return shiftDate(start, 7 * k);
   final months = every == 'q' ? 3 * k : k;
   final first = DateTime(d.year, d.month + months, 1),
       last = DateTime(first.year, first.month + 1, 0).day;
@@ -33,7 +34,13 @@ extension DebtPlans on Wallet {
     final p = debtPlan(d);
     if (p == null) return [];
     final count = n(p['n']).toInt(), cur = '${d['cur']}', total = n(d['amt']);
-    final each = moneyRound(total / count, cur);
+    var each = moneyRound(total / count, cur);
+    // A few minor units over many installments: rounding up would leave less
+    // than nothing for the last one.
+    if (each * (count - 1) >= total) {
+      final unit = 100 / math.pow(10, digits(cur));
+      each = (total / count / unit).floor() * unit;
+    }
     var paid = n(d['paid']), before = 0.0;
     final out = <Data>[];
     for (var i = 0; i < count; i++) {

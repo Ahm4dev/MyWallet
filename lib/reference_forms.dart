@@ -158,7 +158,9 @@ class EntryGlyph extends StatelessWidget {
                   ? '🏦'
                   : account['type'] == 'pre'
                       ? '📦'
-                      : '🧾',
+                      : account['type'] == 'gold'
+                          ? '🥇'
+                          : '🧾',
           style: TextStyle(fontSize: size, fontWeight: FontWeight.w400));
     return ReferenceAccountIcon(account, size: size + 4);
   }

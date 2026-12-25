@@ -45,6 +45,9 @@ class AppNoticeController extends ChangeNotifier {
   Timer? timer;
   /// Changes with every message so a swiped-away one is a new widget.
   int serial = 0;
+
+  /// Messages swiped away so far.
+  int swipes = 0;
   void show(String text,
       {bool isError = false, String? label, VoidCallback? onAction}) {
     if (message == text && action == onAction && error == isError) return;
@@ -86,12 +89,31 @@ class AppNoticeHost extends StatelessWidget {
             animation: controller,
             builder: (context, _) => Stack(children: [
                   child,
-                  if (controller.message != null)
-                    Positioned(
-                        top: 0,
-                        left: 12,
-                        right: 12,
-                        child: SafeArea(
+                  Positioned(
+                      top: 0,
+                      left: 12,
+                      right: 12,
+                      // Slides down and fades in, and back out the same way.
+                      // After a swipe it is already gone: a new switcher.
+                      child: AnimatedSwitcher(
+                          key: ValueKey(controller.swipes),
+                          duration: const Duration(milliseconds: 220),
+                          reverseDuration: const Duration(milliseconds: 160),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeIn,
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                      position: Tween(
+                                              begin: const Offset(0, -.35),
+                                              end: Offset.zero)
+                                          .animate(animation),
+                                      child: child)),
+                          child: controller.message == null
+                              ? const SizedBox(width: double.infinity)
+                              : SafeArea(
+                                  key: ValueKey(controller.serial),
                             bottom: false,
                             child: Padding(
                                 padding: const EdgeInsets.only(top: 8),
@@ -100,7 +122,10 @@ class AppNoticeHost extends StatelessWidget {
                                     key: ValueKey(
                                         'app-top-notice-${controller.serial}'),
                                     direction: DismissDirection.horizontal,
-                                    onDismissed: (_) => controller.dismiss(),
+                                    onDismissed: (_) {
+                                      controller.swipes++;
+                                      controller.dismiss();
+                                    },
                                     child: Semantics(
                                     liveRegion: true,
                                     child: Material(
@@ -154,7 +179,7 @@ class AppNoticeHost extends StatelessWidget {
                                                   icon: Icon(Icons.close,
                                                       size: 17, color: c.muted),
                                                   onPressed: controller.dismiss)
-                                            ]))))))))
+                                            ])))))))))
                 ])));
   }
 }

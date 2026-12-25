@@ -1,9 +1,11 @@
 import 'zero_display.dart';
 import 'package:material_ui/material_ui.dart';
+import 'app_notice.dart';
 import 'engine.dart';
 import 'market_data.dart';
 import 'reference_ui.dart';
 import 'reference_palette.dart';
+import 'secondary_ui.dart';
 
 double? displayedGoldPriceMinor(Wallet w) {
   final price = n(w.s['gold']?['p']);
@@ -45,7 +47,7 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
       await widget.mutate(action);
       if (mounted) setState(() => error = null);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = cleanError(e, english: widget.english));
     }
   }
 
@@ -167,13 +169,24 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
                   interval: true))
         ]
       ]);
+  String intervalLabel(int min) => switch (min) {
+        1 => t('دقيقة', '1 min'),
+        5 => t('5 دقائق', '5 min'),
+        60 => t('ساعة', '1 hour'),
+        180 => t('3 ساعات', '3 hours'),
+        360 => t('6 ساعات', '6 hours'),
+        720 => t('12 ساعة', '12 hours'),
+        1440 => t('يوم', '1 day'),
+        _ => t('$min دقيقة', '$min min')
+      };
+
   Future<void> refresh() async {
     if (busy) return;
     setState(() => busy = true);
     try {
       await widget.refresh();
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = cleanError(e, english: widget.english));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -208,7 +221,7 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
               child: DisplayText(t('التحديث التلقائي', 'Automatic updates'),
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w700))),
-          Switch(
+          ReferenceToggle(
               value: w.s['live'] != 0,
               onChanged: (v) => edit(() => w.s['live'] = v ? 1 : 0))
         ]),
@@ -220,12 +233,12 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
       ]),
       const SizedBox(height: 14),
       ReferenceSegments(labels: [
-        DisplayText(t('⚱ الذهب', '⚱ Gold')),
+        DisplayText(t('🥇 الذهب', '🥇 Gold')),
         DisplayText(t('⇄ العملات', '⇄ Currencies'))
       ], selected: tab, onChanged: (v) => setState(() => tab = v)),
       if (tab == 0) ...[
         box([
-          DisplayText(t('⚱ جرام الذهب · عيار 24', '⚱ Gold gram · 24K'),
+          DisplayText(t('🥇 جرام الذهب · عيار 24', '🥇 Gold gram · 24K'),
               style: TextStyle(fontSize: 10.5, color: c.muted)),
           Row(children: [
             Expanded(
@@ -364,7 +377,7 @@ class _ReferenceSourcePanelState extends State<ReferenceSourcePanel> {
           for (final min in [1, 5, 15, 30, 60, 180, 360, 720, 1440])
             ReferenceChoice(
                 key: Key('source-ui-$min'),
-                label: '$min ${t('دقيقة', 'min')}',
+                label: intervalLabel(min),
                 selected: n(w.s['ui']) == min,
                 onTap: () => edit(() => w.s['ui'] = min))
         ])

@@ -43,7 +43,22 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   DateTime? backgroundAt;
   bool externalFlow = false;
   bool authenticating = false;
-  void allowExternalFlow() => externalFlow = true;
+  DateTime? externalAt;
+
+  /// The next trip out of the app (file picker, share sheet) does not lock it.
+  void allowExternalFlow() {
+    externalFlow = true;
+    externalAt = walletClock();
+  }
+
+  /// A picker that never opened must not leave the app unlocked later on.
+  void expireExternalFlow() {
+    final at = externalAt;
+    if (externalFlow &&
+        (at == null || walletClock().difference(at).inSeconds.abs() > 90)) {
+      externalFlow = false;
+    }
+  }
   final nav = GlobalKey<NavigatorState>();
   final notices = AppNoticeController();
   final revision = ValueNotifier<int>(0);
@@ -61,7 +76,30 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       }
     }
     WidgetsBinding.instance.addObserver(this);
+    if (!widget.testMode) holdFirstFrame();
     init();
+  }
+
+  Timer? _firstFrame;
+  final _themes = <(String, Brightness), ThemeData>{};
+
+  /// Reading the wallet usually takes less time than drawing the grey
+  /// loading page: Android's opening screen stays a moment longer and the
+  /// first thing drawn is the wallet itself. A slow read shows the loading
+  /// page after 400 ms, as before.
+  void holdFirstFrame() {
+    WidgetsBinding.instance.deferFirstFrame();
+    _firstFrame = Timer(const Duration(milliseconds: 400), () {
+      showFirstFrame();
+      if (mounted) setState(() {});
+    });
+  }
+
+  void showFirstFrame() {
+    if (_firstFrame == null) return;
+    _firstFrame!.cancel();
+    _firstFrame = null;
+    WidgetsBinding.instance.allowFirstFrame();
   }
 
   /// Every change to the wallet (user edits and background processing) runs
@@ -83,7 +121,6 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   Future<void> init() async {
     try {
       storage = widget.storageOverride ?? await Storage.open();
-      if (!widget.testMode) unawaited(cleanExports());
       wallet = await storage!.load();
       if (wallet.s['setup'] != 1 &&
           (wallet.accounts.isNotEmpty ||
@@ -100,17 +137,30 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
       }));
       await applyScreenPrivacy();
       locked = security['hash'] != null;
-      try {
-        if (!widget.testMode) await Reminders.init();
-      } catch (e) {
-        logQuiet('Reminders.init', e);
-      }
       if (!locked) await autoProcess();
-      if (!locked) pushAlerts();
+      ZakatPrices.pending = !widget.testMode && wallet.zakatOn;
     } catch (e) {
       fatal = '$e';
     }
     if (mounted) setState(() => loading = false);
+    showFirstFrame();
+    if (!widget.testMode) {
+      unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized
+          .then((_) => Future<void>.delayed(const Duration(milliseconds: 400)))
+          .then((_) => loadOtherPlugins())
+          .then((_) => cleanExports()));
+    }
+    if (!widget.testMode && fatal == null) {
+      // Not needed by the first screen: after it has been drawn.
+      Timer(const Duration(milliseconds: 900), () {
+        if (!mounted) return;
+        if (wallet.zakatOn) {
+          unawaited(loadZakatPrices(download: true));
+        } else {
+          pushAlerts();
+        }
+      });
+    }
     if (!widget.testMode) {
       timer = Timer.periodic(const Duration(minutes: 1), (_) {
         if (!locked && !loading && fatal == null) {
@@ -125,6 +175,53 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   void pushAlerts() {
     if (widget.testMode || locked || loading || fatal != null) return;
     unawaited(Reminders.pushAlerts(wallet));
+    unawaited(Reminders.syncZakat(wallet)
+        .catchError((Object e) => logQuiet('zakat reminders', e)));
+  }
+
+  DateTime? _zakatDownload;
+
+  /// Puts the gold prices of past days in memory for the zakat count: from
+  /// the history kept on disk, and with [download] from the network when
+  /// that history is missing or behind (once an hour at most).
+  Future<void> loadZakatPrices({bool download = false}) async {
+    final dir = storage?.dir;
+    if (widget.testMode || dir == null) return;
+    final before = (ZakatPrices.revision, ZakatPrices.pending);
+    try {
+      if (ZakatPrices.isEmpty) {
+        ZakatPrices.load(await compute(readZakatCloses, dir.path));
+      }
+      final last = ZakatPrices.last, tried = _zakatDownload;
+      if (download &&
+          wallet.zakatOn &&
+          wallet.s['live'] != 0 &&
+          wallet.accounts.isNotEmpty &&
+          (last == null || daysBetween(last, today) > 4) &&
+          (tried == null || walletClock().difference(tried).inMinutes >= 60)) {
+        _zakatDownload = walletClock();
+        final history = await GoldMarket(getJson,
+                cacheDirectory: dir,
+                enabled: wallet.s['goldSources'] is Map
+                    ? Map<String, dynamic>.from(wallet.s['goldSources'])
+                    : null)
+            .history();
+        ZakatPrices.load(
+            zakatCloses(rows(history['bars']), shiftDate(today, -15 * 366)));
+      }
+    } catch (e) {
+      logQuiet('zakat prices', e);
+    } finally {
+      ZakatPrices.pending = false;
+      // Every screen is drawn again only when the prices did change.
+      if (before != (ZakatPrices.revision, false)) {
+        // The totals kept for the screens stay valid: whatever depends on
+        // these prices is kept under their revision.
+        revision.value++;
+        if (mounted) setState(() {});
+      }
+      pushAlerts();
+    }
   }
 
   bool processing = false;
@@ -142,13 +239,20 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
             processedDay == today && processedRevision == revision.value)) {
       return;
     }
+    if (!wallet.mayHaveDueWork) {
+      processedDay = today;
+      processedRevision = revision.value;
+      if (mounted && !periodic) setState(() {});
+      return;
+    }
     processing = true;
     var changedAny = false;
     // Cached totals stay valid while nothing is posted (the cache also keys
     // on the data content, so an in-place posting is never served stale).
     try {
       await exclusive(() async {
-        final old = wallet.copy(), before = jsonEncode(old);
+        // Text only: decoded just if the posting has to be rolled back.
+        final before = jsonEncode(wallet.s);
         try {
           final changed = wallet.processRecurring(
                   validateSnapshot: wallet.validateFinancialIntegrity) +
@@ -160,7 +264,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
             changedAny = true;
           }
         } catch (e) {
-          wallet.s = old;
+          wallet.s = jsonDecode(before) as Data;
           if (mounted) {
             notices.show(cleanError(e, english: wallet.s['lang'] == 'en'), isError: true);
           }
@@ -191,6 +295,9 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   Future<void> adoptRecovered(Wallet next) async {
     next.validate();
     next.validateFinancialIntegrity();
+    if (next.accounts.isNotEmpty || next.transactions.isNotEmpty) {
+      next.s['setup'] = 1;
+    }
     await storage!.save(next);
     wallet = next;
     security = await storage!.security();
@@ -236,6 +343,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (authenticating) return;
+    if (state == AppLifecycleState.paused) expireExternalFlow();
     if (state == AppLifecycleState.paused && security['hash'] != null) {
       backgroundAt ??= walletClock();
       if (!externalFlow && n(security['delay']) == 0) {
@@ -282,7 +390,8 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
     wallet.markChanged();
     try {
       await exclusive(() async {
-        final old = wallet.copy();
+        // Text only: decoded just if the change has to be rolled back.
+        final old = jsonEncode(wallet.s);
         try {
           fn();
           wallet.reconcileRecords();
@@ -290,7 +399,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
           wallet.validateFinancialIntegrity();
           await storage!.save(wallet);
         } catch (_) {
-          wallet.s = old;
+          wallet.s = jsonDecode(old) as Data;
           rethrow;
         }
       });
@@ -376,6 +485,7 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     timer?.cancel();
+    showFirstFrame();
     notices.dispose();
     revision.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -384,9 +494,12 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // Nothing is shown before the wallet is read (see [holdFirstFrame]), so
+    // the whole tree is built once, with the wallet, and not twice.
+    if (loading && _firstFrame != null) return const SizedBox.shrink();
     final en = wallet.s['lang'] == 'en';
     final mode = wallet.s['theme'];
-    ThemeData theme(Brightness b) {
+    ThemeData makeTheme(Brightness b) {
       final colors = ReferencePalette(
           referenceThemeId(wallet.s['pal']).isEmpty
               ? 'teal'
@@ -498,6 +611,13 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
           filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(foregroundColor: colors.onPrimary, backgroundColor: colors.primary, minimumSize: const Size(100, 40), textStyle: text.copyWith(fontSize: 14, fontWeight: FontWeight.w600), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)))));
     }
 
+    // Kept: working out a theme's colours takes longer than drawing a page.
+    ThemeData theme(Brightness b) => _themes.putIfAbsent(
+        (referenceThemeId(wallet.s['pal']), b), () => makeTheme(b));
+    // With a fixed mode the other theme is never shown.
+    final light = theme(mode == 'dark' ? Brightness.dark : Brightness.light),
+        dark = theme(mode == 'light' ? Brightness.light : Brightness.dark);
+
     return MaterialApp(
         builder: (context, child) {
           final media = MediaQuery.of(context),
@@ -520,8 +640,8 @@ class WalletAppState extends State<WalletApp> with WidgetsBindingObserver {
         // Colours blend when switching light/dark or the colour theme.
         themeAnimationDuration: const Duration(milliseconds: 350),
         themeAnimationCurve: Curves.easeInOut,
-        theme: theme(Brightness.light),
-        darkTheme: theme(Brightness.dark),
+        theme: light,
+        darkTheme: dark,
         themeMode: mode == 'dark'
             ? ThemeMode.dark
             : mode == 'light'

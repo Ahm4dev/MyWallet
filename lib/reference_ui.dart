@@ -4,8 +4,10 @@ import 'counting_text.dart';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'engine.dart';
+import 'flow_series.dart';
 import 'original_metadata.dart';
 import 'reference_palette.dart';
 import 'account_icon_data.dart';
@@ -214,12 +216,24 @@ class ReferenceButton extends StatelessWidget {
                   child: DefaultTextStyle.merge(
                       style: TextStyle(
                           fontSize: 12,
+                          // The theme's own colour on its primary: dark on
+                          // the light accents of dark mode.
                           color: primary
-                              ? Colors.white
+                              ? Theme.of(c).colorScheme.onPrimary
                               : Theme.of(c).colorScheme.onSurface,
                           fontWeight: FontWeight.w600),
                       child: Center(
                           widthFactor: 1, heightFactor: 1, child: child))))));
+}
+
+/// Tiles side by side, all as tall as the tallest.
+class EqualRow extends StatelessWidget {
+  final List<Widget> children;
+  const EqualRow({super.key, required this.children});
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+      child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: children));
 }
 
 class ReferenceSegments extends StatelessWidget {
@@ -234,43 +248,79 @@ class ReferenceSegments extends StatelessWidget {
       required this.onChanged,
       this.fontSize = 12});
   @override
-  Widget build(BuildContext c) => Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-          color: ReferenceStyle.panel(c),
-          border: Border.all(color: ReferenceStyle.line(c)),
-          borderRadius: BorderRadius.circular(12)),
-      child: Row(
-          children: List.generate(
-              labels.length,
-              (i) => Expanded(
-                  child: Semantics(
-                      button: true,
-                      selected: selected == i,
-                      child: InkWell(
-                          onTap: () => onChanged(i),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                              constraints: BoxConstraints(
-                                  minHeight: fontSize <= 12 ? 36 : 40),
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(
-                                  vertical: 8, horizontal: 2),
-                              decoration: BoxDecoration(
-                                  color: selected == i
-                                      ? ReferenceStyle.surface(c)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                  boxShadow: selected == i
-                                      ? [
-                                          BoxShadow(
-                                              color: Colors.black
-                                                  .withValues(alpha: .025),
-                                              blurRadius: 3)
-                                        ]
-                                      : null),
-                              child:
-                                  IconTheme.merge(data: IconThemeData(size: fontSize + 3, color: selected == i ? ReferencePalette.of(c).primary : Theme.of(c).colorScheme.onSurfaceVariant), child: DefaultTextStyle.merge(style: TextStyle(fontSize: fontSize, fontWeight: selected == i ? FontWeight.w700 : FontWeight.w600, color: selected == i ? ReferencePalette.of(c).primary : Theme.of(c).colorScheme.onSurfaceVariant), child: labels[i])))))))));
+  Widget build(BuildContext c) {
+    final palette = ReferencePalette.of(c), count = labels.length;
+    return Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+            color: palette.panel,
+            border: Border.all(color: palette.border),
+            borderRadius: BorderRadius.circular(12)),
+        child: Stack(children: [
+          // One raised tile that slides to the chosen segment.
+          if (selected >= 0 && selected < count)
+            Positioned.fill(
+                child: AnimatedAlign(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    alignment: AlignmentDirectional(
+                        count < 2 ? 0 : 2 * selected / (count - 1) - 1, 0),
+                    child: FractionallySizedBox(
+                        widthFactor: 1 / count,
+                        heightFactor: 1,
+                        child: DecoratedBox(
+                            decoration: BoxDecoration(
+                                color: palette.surface,
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: [
+                              BoxShadow(
+                                  color: Colors.black.withValues(alpha: .07),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1))
+                            ]))))),
+          // Its own Material, so the touch ripple shows over the tile.
+          Material(
+              type: MaterialType.transparency,
+              textStyle: DefaultTextStyle.of(c).style,
+              child: Row(children: [
+                for (var i = 0; i < count; i++)
+                  Expanded(
+                      child: Semantics(
+                          button: true,
+                          selected: selected == i,
+                          child: InkWell(
+                              onTap: () {
+                                if (i != selected) {
+                                  HapticFeedback.selectionClick();
+                                }
+                                onChanged(i);
+                              },
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                  constraints: BoxConstraints(
+                                      minHeight: fontSize <= 12 ? 36 : 40),
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 8, horizontal: 2),
+                                  child: _segmentLabel(c, i)))))
+              ]))
+        ]));
+  }
+
+  Widget _segmentLabel(BuildContext c, int i) {
+    final color = selected == i
+        ? ReferencePalette.of(c).primary
+        : Theme.of(c).colorScheme.onSurfaceVariant;
+    return IconTheme.merge(
+        data: IconThemeData(size: fontSize + 3, color: color),
+        child: DefaultTextStyle.merge(
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: selected == i ? FontWeight.w700 : FontWeight.w600,
+                color: color),
+            child: labels[i]));
+  }
 }
 
 class ReferenceReportIcon extends StatelessWidget {
@@ -503,7 +553,9 @@ class ReferenceAccountIcon extends StatelessWidget {
               ? '💵'
               : account['type'] == 'pre'
                   ? '📦'
-                  : '🧾';
+                  : account['type'] == 'gold'
+                      ? '🥇'
+                      : '🧾';
     Color? custom;
     if (RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch('${account['icc']}'))
       custom = Color(
@@ -580,22 +632,49 @@ class ReferenceMoneyText extends StatelessWidget {
   /// An amount that changes counts to its new value (see DisplayText).
   /// Off for text that is already being counted.
   final bool count;
+
+  /// Always on one line, also when the text is more than an amount.
+  final bool oneLine;
   const ReferenceMoneyText(this.value,
-      {super.key, this.style, this.textAlign, this.count = true});
+      {super.key,
+      this.style,
+      this.textAlign,
+      this.count = true,
+      this.oneLine = false});
   @override
-  Widget build(BuildContext c) => DisplayText(
-      _plainNumber.hasMatch(value)
-          ? '\u2066$value\u2069'
-          : normalizeRiyalText(value),
-      style: style,
-      textAlign: textAlign,
-      count: count);
+  Widget build(BuildContext c) {
+    final plain = _plainNumber.hasMatch(value);
+    final single = oneLine || plain || isAmountText(value);
+    final text = DisplayText(
+        plain ? '\u2066$value\u2069' : normalizeRiyalText(value),
+        // Tightened letters are measured a little too narrow, which broke
+        // the currency symbol and the amount over two lines.
+        style: (style?.letterSpacing ?? 0) < 0
+            ? style!.copyWith(letterSpacing: 0)
+            : style,
+        textAlign: textAlign,
+        softWrap: single ? false : null,
+        count: count);
+    // One amount is never broken over two lines: with large text or in a
+    // narrow tile it is drawn a little smaller instead.
+    if (!single) return text;
+    return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: switch (textAlign) {
+          TextAlign.center => Alignment.center,
+          TextAlign.left => Alignment.centerLeft,
+          TextAlign.right => Alignment.centerRight,
+          TextAlign.end => AlignmentDirectional.centerEnd,
+          _ => AlignmentDirectional.centerStart
+        },
+        child: text);
+  }
 }
 
 class ReferenceFlowChart extends StatefulWidget {
   final List<Data> daily;
   final bool cumulative;
-  final bool tall, hidden, hindi;
+  final bool hidden, hindi;
   final double budget;
   final VoidCallback? onAdd;
   final List<Data> forecast;
@@ -608,7 +687,6 @@ class ReferenceFlowChart extends StatefulWidget {
       required this.cumulative,
       required this.format,
       this.forecast = const [],
-      this.tall = false,
       this.hidden = false,
       this.hindi = false,
       this.budget = 0,
@@ -621,126 +699,122 @@ class ReferenceFlowChart extends StatefulWidget {
 
 class _ReferenceFlowChartState extends State<ReferenceFlowChart> {
   int? selected;
+
+  @override
+  void didUpdateWidget(ReferenceFlowChart old) {
+    super.didUpdateWidget(old);
+    // Another period: the selected day belongs to the old one.
+    if (old.daily.length != widget.daily.length ||
+        old.daily.firstOrNull?['date'] != widget.daily.firstOrNull?['date']) {
+      selected = null;
+    }
+  }
+
+  void pick(Offset at) {
+    if (widget.daily.isEmpty) return;
+    final width = (context.findRenderObject() as RenderBox).size.width;
+    setState(() => selected =
+        ((at.dx / width * 340 - 38) / 294 * widget.daily.length)
+            .floor()
+            .clamp(0, widget.daily.length - 1));
+  }
+
+  /// "05/12/2026", "12/2026" or "2026", as the point covers.
+  static String dayText(String key) => key.split('-').reversed.join('/');
+
   @override
   Widget build(BuildContext c) {
-    if (selected != null && selected! >= widget.daily.length) selected = null;
-    final d = selected == null ? null : widget.daily[selected!];
-    final predictions = {
-      for (final r in widget.forecast) '${r['date']}': n(r['value'])
-    };
-    var shownIn = d == null ? 0.0 : n(d['i']),
-        shownOut = d == null ? 0.0 : n(d['o']);
-    if (d != null && widget.cumulative) {
-      shownIn = 0;
-      shownOut = 0;
-      for (final r in widget.daily.take(selected! + 1)) {
-        shownIn += n(r['i']);
-        shownOut += predictions.containsKey(r['date']) &&
-                '${r['date']}'.compareTo(today) > 0
-            ? predictions[r['date']]!
-            : n(r['o']);
-      }
-    } else if (d != null &&
-        predictions.containsKey(d['date']) &&
-        '${d['date']}'.compareTo(today) > 0) shownOut = predictions[d['date']]!;
+    final palette = ReferencePalette.of(c);
+    String tr(String ar, String en) => widget.english ? en : ar;
     if (widget.hidden ||
-        !widget.daily.any((d) =>
-            '${d['date']}'.compareTo(today) <= 0 &&
-            (n(d['i']) > 0 || n(d['o']) > 0)))
+        !widget.daily.any((d) => n(d['i']) > 0 || n(d['o']) > 0))
       return Padding(
           padding: const EdgeInsets.symmetric(vertical: 20),
           child: Column(children: [
             if (widget.hidden) const Icon(Icons.visibility_off_outlined),
             DisplayText(
                 widget.hidden
-                    ? (widget.english
-                        ? 'Financial chart hidden while amounts are hidden'
-                        : 'الرسم المالي مخفي لحماية الأرصدة')
-                    : (widget.english
-                        ? 'No chart data yet'
-                        : 'لا بيانات للرسم بعد'),
+                    ? tr('الرسم المالي مخفي لحماية الأرصدة',
+                        'Financial chart hidden while amounts are hidden')
+                    : tr('لا بيانات للرسم بعد', 'No chart data yet'),
                 style:
                     const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             if (!widget.hidden) ...[
               DisplayText(
-                  widget.english
-                      ? 'Add income or an expense to see the chart here.'
-                      : 'أضف إيرادًا أو مصروفًا ليظهر الرسم هنا.',
-                  style: TextStyle(
-                      fontSize: 12, color: ReferencePalette.of(c).muted)),
+                  tr('أضف إيرادًا أو مصروفًا ليظهر الرسم هنا.',
+                      'Add income or an expense to see the chart here.'),
+                  style: TextStyle(fontSize: 12, color: palette.muted)),
               if (widget.onAdd != null)
                 ReferenceButton(
                     onPressed: widget.onAdd,
-                    child:
-                        DisplayText(widget.english ? 'Add transaction' : 'إضافة حركة'))
+                    child: DisplayText(tr('إضافة حركة', 'Add transaction')))
             ]
           ]));
-    return Column(children: [
-      GestureDetector(
-          onHorizontalDragUpdate: (details) {
-            if (widget.daily.isEmpty) return;
-            final width = (context.findRenderObject() as RenderBox).size.width;
-            setState(() => selected =
-                ((details.localPosition.dx / width * 340 - 38) /
-                        294 *
-                        widget.daily.length)
-                    .floor()
-                    .clamp(0, widget.daily.length - 1));
-          },
-          onTapDown: (details) {
-            if (widget.daily.isEmpty) return;
-            final width = (context.findRenderObject() as RenderBox).size.width;
-            setState(() => selected =
-                ((details.localPosition.dx / width * 340 - 38) /
-                        294 *
-                        widget.daily.length)
-                    .floor()
-                    .clamp(0, widget.daily.length - 1));
-          },
-          child: AspectRatio(
-              aspectRatio: 340 / 178,
-              child: CustomPaint(
-                  painter: _FlowPainter(
-                      widget.daily,
-                      widget.cumulative,
-                      widget.forecast,
-                      selected,
-                      Theme.of(c).brightness == Brightness.dark,
-                      ReferencePalette.of(c),
-                      widget.tall,
-                      widget.hindi,
-                      widget.english,
-                      widget.budget)))),
-      const SizedBox(height: 6),
-      Wrap(spacing: 14, children: [
-        for (final item in [
-          [
-            ReferencePalette.of(c).income,
-            widget.english ? 'Income' : 'إيرادات'
-          ],
-          [
-            ReferencePalette.of(c).expense,
-            widget.english ? 'Expenses' : 'مصروفات'
-          ]
-        ])
-          Row(mainAxisSize: MainAxisSize.min, children: [
+    final series = FlowSeries(widget.daily,
+        cumulative: widget.cumulative,
+        today: today,
+        forecast: widget.forecast,
+        budget: widget.budget);
+    final i = selected != null && selected! < widget.daily.length
+            ? selected
+            : null,
+        d = i == null ? null : widget.daily[i];
+    Widget legend(Color color, String text, {bool dashed = false}) =>
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (dashed)
+            for (var k = 0; k < 2; k++)
+              Container(
+                  width: 5,
+                  height: 2,
+                  margin: const EdgeInsetsDirectional.only(end: 2),
+                  color: color)
+          else
             Container(
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                    color: item[0] as Color,
-                    borderRadius: BorderRadius.circular(2))),
-            const SizedBox(width: 5),
-            DisplayText(item[1] as String,
-                style: TextStyle(
-                    fontSize: widget.tall ? 14 : 11,
-                    fontWeight: widget.tall
-                        ? (item[1] == (widget.english ? 'Income' : 'إيرادات')
-                            ? FontWeight.w600
-                            : FontWeight.w700)
-                        : FontWeight.w400,
-                    color: ReferencePalette.of(c).muted))
-          ])
+                    color: color, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 5),
+          DisplayText(text,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  color: palette.muted))
+        ]);
+    Widget amount(Color color, String label, double value) =>
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          DisplayText('$label ', style: TextStyle(fontSize: 12, color: color)),
+          ReferenceMoneyText(widget.format(value * 100),
+              count: false,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700))
+        ]);
+    return Column(children: [
+      GestureDetector(
+          onHorizontalDragUpdate: (details) => pick(details.localPosition),
+          onTapDown: (details) => pick(details.localPosition),
+          child: AspectRatio(
+              aspectRatio: 340 / _FlowPainter.height,
+              child: CustomPaint(
+                  painter: _FlowPainter(
+                      widget.daily,
+                      series,
+                      widget.cumulative,
+                      i,
+                      palette,
+                      widget.hindi,
+                      widget.english,
+                      widget.budget)))),
+      const SizedBox(height: 6),
+      Wrap(spacing: 14, runSpacing: 2, alignment: WrapAlignment.center,
+          children: [
+        legend(palette.income, tr('إيرادات', 'Income')),
+        legend(palette.expense, tr('مصروفات', 'Expenses')),
+        if (series.hasForecast)
+          legend(palette.expense.withValues(alpha: .75),
+              tr('مصروفات متوقعة', 'Expected expenses'),
+              dashed: true),
+        if (widget.cumulative && widget.budget > 0)
+          legend(palette.gold, tr('الموازنة', 'Budget'), dashed: true)
       ]),
       Container(
           width: double.infinity,
@@ -751,88 +825,61 @@ class _ReferenceFlowChartState extends State<ReferenceFlowChart> {
           decoration: BoxDecoration(
               color: ReferenceStyle.panel(c),
               borderRadius: BorderRadius.circular(10)),
-          child: d == null
+          child: d == null || i == null
               ? DisplayText(
-                  widget.english
-                      ? 'Tap a bar for details'
-                      : 'اضغط على عمود لعرض التفاصيل',
+                  widget.cumulative
+                      ? tr('اضغط على الرسم لعرض التفاصيل',
+                          'Tap the chart for details')
+                      : tr('اضغط على عمود لعرض التفاصيل',
+                          'Tap a bar for details'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 12, color: ReferencePalette.of(c).muted))
+                  style: TextStyle(fontSize: 12, color: palette.muted))
               : Column(children: [
                   DisplayText(
-                      '${d['date']}${'${d['date']}'.compareTo(today) > 0 ? ' · ${widget.english ? 'Forecast' : 'متوقع'}' : ''}',
+                      '${widget.cumulative ? tr('حتى ', 'Up to ') : ''}'
+                      '\u2066${dayText('${d['date']}')}\u2069',
                       style: const TextStyle(fontSize: 11)),
-                  ReferenceMoneyText(
-                      '${widget.format(shownIn)} · ${widget.format(shownOut)}',
-                      style: const TextStyle(fontSize: 12)),
+                  Wrap(spacing: 14, alignment: WrapAlignment.center, children: [
+                    amount(palette.income, tr('إيرادات', 'Income'),
+                        series.income[i]),
+                    amount(
+                        palette.expense,
+                        series.expectedAt(i)
+                            ? tr('مصروفات متوقعة', 'Expected expenses')
+                            : tr('مصروفات', 'Expenses'),
+                        series.outAt(i))
+                  ]),
                   if (widget.onDay != null)
                     TextButton(
                         onPressed: () => widget.onDay!('${d['date']}'),
-                        child: DisplayText(widget.english
-                            ? 'View transactions'
-                            : 'عرض الحركات'))
+                        child: DisplayText(
+                            tr('عرض الحركات', 'View transactions')))
                 ]))
     ]);
   }
 }
 
 class _FlowPainter extends CustomPainter {
-  final List<Data> daily, forecast;
-  final bool cumulative, dark, tall, hindi, english;
+  final List<Data> daily;
+  final FlowSeries series;
+  final bool cumulative, hindi, english;
   final double budget;
   final ReferencePalette colors;
   final int? selected;
-  _FlowPainter(this.daily, this.cumulative, this.forecast, this.selected,
-      this.dark, this.colors, this.tall, this.hindi, this.english, this.budget);
+
+  /// Drawn on a canvas 340 wide and [height] high; the plot is between 10
+  /// and [base], with the day numbers under it.
+  static const height = 178.0, base = height - 24, plot = base - 10;
+  _FlowPainter(this.daily, this.series, this.cumulative, this.selected,
+      this.colors, this.hindi, this.english, this.budget);
   @override
   void paint(Canvas canvas, Size size) {
     if (daily.isEmpty) return;
-    final sx = size.width / 340, sy = size.height / 178;
     canvas.save();
-    canvas.scale(sx, sy);
-    final values = <List<double>>[];
-    var income = 0.0, out = 0.0;
-    for (final d in daily) {
-      income += n(d['i']) / 100;
-      out += n(d['o']) / 100;
-      values.add([
-        cumulative ? income : n(d['i']) / 100,
-        cumulative ? out : n(d['o']) / 100
-      ]);
-    }
-    final projected = List<double>.filled(daily.length, 0),
-        predictions = {
-          for (final r in forecast) '${r['date']}': n(r['value']) / 100
-        };
-    var total = 0.0;
-    for (var i = 0; i < daily.length; i++) {
-      final future = '${daily[i]['date']}'.compareTo(today) > 0;
-      final v = future
-          ? (predictions['${daily[i]['date']}'] ?? n(daily[i]['o']) / 100)
-          : n(daily[i]['o']) / 100;
-      total += v;
-      projected[i] = cumulative ? total : v;
-    }
-    final highest = [
-          ...values.expand((x) => x),
-          if (cumulative) ...projected,
-          if (cumulative && budget > 0) budget / 100
-        ].fold(1.0, math.max),
-        power =
-            math.pow(10, (math.log(highest) / math.ln10).floor()).toDouble(),
-        q = highest / power,
-        top = (q <= 1
-                ? 1
-                : q <= 2
-                    ? 2
-                    : q <= 2.5
-                        ? 2.5
-                        : q <= 5
-                            ? 5
-                            : 10) *
-            power,
-        dx = 294 / daily.length;
+    canvas.scale(size.width / 340, size.height / height);
+    final top = series.top, dx = 294 / daily.length;
+    double yOf(double v) => base - v / top * plot;
+    double xOf(int i) => 38 + (i + .5) * dx;
     String local(String value) => hindi
         ? value.replaceAllMapped(
             RegExp(r'\d'), (m) => '٠١٢٣٤٥٦٧٨٩'[int.parse(m[0]!)])
@@ -843,10 +890,11 @@ class _FlowPainter extends CustomPainter {
               : value.abs() >= 1000
                   ? 1000.0
                   : 1.0,
-          amount = value / factor;
-      return local(amount
-              .toStringAsFixed(factor > 1 || amount.abs() < 10 ? 1 : 0)
-              .replaceAll(RegExp(r'\.0$'), '')) +
+          // Grid values have at most two decimals (steps of 2.5 and so on).
+          text = (value / factor)
+              .toStringAsFixed(2)
+              .replaceAll(RegExp(r'\.?0+$'), '');
+      return local(text.isEmpty ? '0' : text) +
           (factor == 1e6
               ? (english ? 'M' : 'م')
               : factor == 1000
@@ -861,89 +909,84 @@ class _FlowPainter extends CustomPainter {
               style: TextStyle(
                   fontFamily: 'Cairo',
                   fontSize: 9.5,
-                  color: dark ? const Color(0xffa8b5c9) : colors.muted)),
+                  color: colors.dark ? const Color(0xffa8b5c9) : colors.muted)),
           textDirection: TextDirection.ltr)
         ..layout();
       p.paint(canvas,
           Offset(end ? x - p.width : x - p.width / 2, y - p.height / 2));
     }
 
-    final grids = tall ? 4 : 2;
-    for (var k = 0; k <= grids; k++) {
-      final y = 154 - k * 144.0 / grids;
+    for (var k = 0; k <= series.grids; k++) {
+      final y = base - k * plot / series.grids;
       final paint = Paint()
         ..color = colors.border
         ..strokeWidth = .6;
       for (var x = 38.0; x < 332; x += 5) {
         canvas.drawLine(Offset(x, y), Offset(x + 2, y), paint);
       }
-      label(short(top * k / grids), 33, y, end: true);
+      label(k == 0 ? '0' : short(series.step * k), 33, y, end: true);
     }
-    final futureStart =
-        daily.indexWhere((d) => '${d['date']}'.compareTo(today) > 0);
     if (selected != null) {
       canvas.drawRRect(
           RRect.fromRectAndRadius(
-              Rect.fromLTWH(38 + selected! * dx, 10, dx, 144),
+              Rect.fromLTWH(38 + selected! * dx, 10, dx, plot),
               const Radius.circular(4)),
           Paint()..color = colors.primary.withValues(alpha: .08));
     }
+    RRect bar(int i, int side, double v) {
+      // A small amount beside large ones still shows as a thin bar.
+      final h = math.max(1.2, v / top * plot);
+      return RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+              38 + i * dx + dx * (side == 0 ? .08 : .52), base - h, dx * .38, h),
+          const Radius.circular(1));
+    }
+
     for (var side = 1; side >= 0; side--) {
       final color = side == 0 ? colors.income : colors.expense,
-          path = Path(),
-          points = <Offset>[];
-      for (var i = 0; i < daily.length; i++) {
-        if ('${daily[i]['date']}'.compareTo(today) > 0) continue;
-        final p = Offset(38 + (i + .5) * dx, 154 - values[i][side] / top * 144);
-        points.add(p);
-        if (cumulative) {
-          if (points.length == 1) {
-            path.moveTo(p.dx, p.dy);
-          } else {
-            path.lineTo(p.dx, p.dy);
+          values = side == 0 ? series.income : series.out,
+          last = side == 0 ? series.lastIncome : series.lastOut;
+      if (!cumulative) {
+        for (var i = 0; i <= last; i++) {
+          if (values[i] > 0) {
+            canvas.drawRRect(bar(i, side, values[i]), Paint()..color = color);
           }
-        } else {
-          canvas.drawRRect(
-              RRect.fromRectAndRadius(
-                  Rect.fromLTWH(38 + i * dx + dx * (side == 0 ? .08 : .52),
-                      p.dy, dx * .38, 154 - p.dy),
-                  const Radius.circular(1)),
-              Paint()..color = color);
         }
+        continue;
       }
-      if (cumulative && points.isNotEmpty) {
-        final area = Path()
-          ..moveTo(points.first.dx, 154)
-          ..lineTo(points.first.dx, points.first.dy);
-        for (final p in points.skip(1)) {
-          area.lineTo(p.dx, p.dy);
-        }
-        area.lineTo(points.last.dx, 154);
-        area.close();
-        canvas.drawPath(
-            area,
-            tall
-                ? (Paint()
-                  ..shader = LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        color.withValues(alpha: .34),
-                        color.withValues(alpha: .02)
-                      ]).createShader(const Rect.fromLTWH(38, 10, 294, 144)))
-                : (Paint()..color = color.withValues(alpha: .13)));
-        canvas.drawPath(
-            path,
-            Paint()
-              ..color = color
-              ..strokeWidth = 2.2
-              ..strokeCap = StrokeCap.round
-              ..strokeJoin = StrokeJoin.round
-              ..style = PaintingStyle.stroke);
+      if (last < 0) continue;
+      final path = Path()..moveTo(xOf(0), yOf(values[0]));
+      for (var i = 1; i <= last; i++) {
+        path.lineTo(xOf(i), yOf(values[i]));
       }
+      final area = Path.from(path)
+        ..lineTo(xOf(last), base)
+        ..lineTo(xOf(0), base)
+        ..close();
+      canvas.drawPath(
+          area,
+          Paint()
+                ..shader = LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      color.withValues(alpha: .34),
+                      color.withValues(alpha: .02)
+                    ]).createShader(const Rect.fromLTWH(38, 10, 294, plot)));
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = color
+            ..strokeWidth = 2.2
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..style = PaintingStyle.stroke);
+      // Where the line stands now. On the first day it is all there is.
+      canvas.drawCircle(
+          Offset(xOf(last), yOf(values[last])), 2.6, Paint()..color = color);
     }
     if (cumulative && budget > 0) {
-      final y = 154 - budget / 100 / top * 144;
+      final y = yOf(budget / 100);
       for (var x = 38.0; x < 332; x += 5) {
         canvas.drawLine(
             Offset(x, y),
@@ -953,36 +996,34 @@ class _FlowPainter extends CustomPainter {
               ..strokeWidth = 1.5);
       }
     }
-    if (cumulative && forecast.isNotEmpty && futureStart >= 0) {
+    if (series.hasForecast) {
       final paint = Paint()
         ..color = colors.expense.withValues(alpha: .75)
-        ..strokeWidth = 1.5
+        ..strokeWidth = cumulative ? 1.5 : .9
         ..style = PaintingStyle.stroke;
-      for (var i = futureStart; i < daily.length; i++) {
-        final y = 154 - projected[i] / top * 144;
-        if (cumulative && i > 0) {
-          final start = Offset(
-                  38 + (i - .5) * dx, 154 - projected[i - 1] / top * 144),
-              end = Offset(38 + (i + .5) * dx, y),
-              delta = end - start,
+      for (var i = series.futureStart; i < daily.length; i++) {
+        final v = series.projected[i];
+        if (!cumulative) {
+          if (v > 0) {
+            canvas.drawRRect(
+                bar(i, 1, v),
+                Paint()..color = colors.expense.withValues(alpha: .16));
+            canvas.drawRRect(bar(i, 1, v), paint);
+          }
+        } else if (i > 0) {
+          final start = Offset(xOf(i - 1), yOf(series.projected[i - 1])),
+              delta = Offset(xOf(i), yOf(v)) - start,
               len = delta.distance;
-          if (len > 0)
-            for (var k = 0.0; k < len; k += 7) {
-              canvas.drawLine(start + delta * (k / len),
-                  start + delta * (math.min(k + 4, len) / len), paint);
-            }
-        } else if (!cumulative) {
-          final x = 38 + i * dx + dx * .52;
-          canvas.drawRRect(
-              RRect.fromRectAndRadius(Rect.fromLTWH(x, y, dx * .38, 154 - y),
-                  const Radius.circular(1)),
-              paint);
+          for (var k = 0.0; len > 0 && k < len; k += 7) {
+            canvas.drawLine(start + delta * (k / len),
+                start + delta * (math.min(k + 4, len) / len), paint);
+          }
         }
       }
     }
     for (var i = 0; i < daily.length; i++) {
       if (i % math.max(1, (daily.length / 7).ceil()) == 0) {
-        label('${daily[i]['label'] ?? i + 1}', 38 + (i + .5) * dx, 169);
+        label('${daily[i]['label'] ?? i + 1}', xOf(i), base + 15);
       }
     }
     canvas.restore();
@@ -991,10 +1032,12 @@ class _FlowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_FlowPainter old) =>
       old.daily != daily ||
+      old.series != series ||
       old.cumulative != cumulative ||
       old.selected != selected ||
-      old.forecast != forecast ||
-      old.dark != dark ||
+      old.budget != budget ||
+      old.hindi != hindi ||
+      old.english != english ||
       old.colors.name != colors.name ||
       old.colors.dark != colors.dark;
 }
@@ -1283,11 +1326,12 @@ class _CountUpMoneyState extends State<CountUpMoney> {
     final height = MediaQuery.textScalerOf(context)
             .scale(style?.fontSize ?? 14) *
         (style?.height ?? 1.2);
-    return SizedBox(
-        height: height + 1,
+    return ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height + 1),
         child: RepaintBoundary(
             child: Align(
                 alignment: AlignmentDirectional.centerStart,
+                heightFactor: 1,
                 child: ReferenceMoneyText(
                     widget.fallback != null || target == null || !target.isFinite
                         ? widget.fallback ?? '—'
@@ -1331,7 +1375,7 @@ class HeroStatTile extends StatelessWidget {
             color: Colors.white.withValues(alpha: .13),
             border: Border.all(color: Colors.white.withValues(alpha: .10)),
             borderRadius: BorderRadius.circular(12)),
-        child: Column(children: [
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             if (tint != null) ...[
               Container(
@@ -1350,16 +1394,18 @@ class HeroStatTile extends StatelessWidget {
               const SizedBox(width: 4)
             ],
             Flexible(
-                child: DisplayText(label,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 11,
-                        height: 1.55,
-                        color: Colors.white.withValues(alpha: .85))))
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: DisplayText(label,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        style: TextStyle(
+                            fontSize: 11,
+                            height: 1.55,
+                            color: Colors.white.withValues(alpha: .85)))))
           ]),
           ReferenceMoneyText(value,
+              textAlign: TextAlign.center,
               style: TextStyle(
                   fontSize: 12.5,
                   height: 1.35,

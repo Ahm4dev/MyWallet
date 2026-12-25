@@ -161,6 +161,16 @@ class _TransactionFiltersState extends State<TransactionFilters> {
     }
   }
 
+  /// Also with Arabic digits, as an Arabic keyboard types them.
+  static bool isAmount(String text) {
+    try {
+      amount(text);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Timer? _typing;
 
   /// Search text is applied a moment after typing stops, so the whole
@@ -180,7 +190,7 @@ class _TransactionFiltersState extends State<TransactionFilters> {
     for (final e in controllers.entries) next[e.key] = e.value.text.trim();
     for (final key in ['min', 'max']) {
       final v = '${next[key] ?? ''}';
-      if (v.isNotEmpty && double.tryParse(v) == null) {
+      if (v.isNotEmpty && !isAmount(v)) {
         setState(() => error =
             tr('أدخل حدود مبالغ صحيحة لا تقل عن صفر', 'Enter valid nonnegative limits'));
         return;

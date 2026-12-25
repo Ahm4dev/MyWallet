@@ -7,17 +7,18 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'engine.dart';
 import 'alerts.dart';
 import 'debt_plan.dart';
+import 'hijri_date.dart';
+import 'zakat.dart';
 import 'excel_wallet.dart';
 import 'entry_rules.dart';
 import 'backup_crypto.dart';
 
 /// Single source for the version shown in the app and written to backups.
-const appVersion = '3.0.92';
+const appVersion = '3.1.214';
 
 /// Logs an error that is intentionally not shown to the user.
 void logQuiet(String where, Object error) {
@@ -33,6 +34,41 @@ Future<List<int>> platformWalletKey() async {
   }
   return key;
 }
+
+/// Leaves for the phone's home screen but keeps the app in memory, as newer
+/// Android versions do themselves, so the next opening is immediate. The lock
+/// follows its own setting, as for any other way of leaving.
+Future<void> leaveApp() async {
+  try {
+    if (await const MethodChannel('mywallet/platform')
+            .invokeMethod<bool>('toBackground') ==
+        true) return;
+  } catch (e) {
+    logQuiet('toBackground', e);
+  }
+  await SystemNavigator.pop();
+}
+
+Future<void>? _otherPlugins;
+
+/// While the app opens, Android starts only the plugins the first screen
+/// needs. The others (files, sharing, speech, notifications) are started
+/// here, once that screen is up.
+Future<void> loadOtherPlugins() => _otherPlugins ??= () async {
+      try {
+        await const MethodChannel('mywallet/platform')
+            .invokeMethod<void>('otherPlugins');
+      } catch (e) {
+        logQuiet('otherPlugins', e);
+      }
+    }();
+
+/// The decrypted content of one of the app's own encrypted files. The phone
+/// decrypts it with its hardware, many times faster than Dart, and starts on
+/// the wallet file before Flutter is even up.
+Future<Uint8List?> platformOpenFile(String path) =>
+    const MethodChannel('mywallet/platform')
+        .invokeMethod<Uint8List>('openFile', path);
 
 const _magic = [0x4d, 0x57, 0x45, 0x31]; // "MWE1"
 
@@ -66,10 +102,14 @@ Wallet decodeImportJob(List<Object> args) =>
 class Storage {
   final Directory dir;
   final Future<List<int>> Function()? keyLoader;
-  Storage(this.dir, {this.keyLoader});
+
+  /// Fast decryption by the phone. Only a shortcut: when it gives nothing or
+  /// fails, the file is decrypted here with [key] as before.
+  final Future<Uint8List?> Function(String path)? opener;
+  Storage(this.dir, {this.keyLoader, this.opener});
   static Future<Storage> open() async =>
       Storage(await getApplicationSupportDirectory(),
-          keyLoader: platformWalletKey);
+          keyLoader: platformWalletKey, opener: platformOpenFile);
 
   bool get encrypted => keyLoader != null;
   Future<List<int>>? _key;
@@ -106,9 +146,18 @@ class Storage {
   File get _securityFile =>
       File(_path(encrypted ? 'security.enc' : 'security.json'));
 
-  Future<String> _readText(File f) async => encrypted
-      ? await decryptWalletText(await f.readAsBytes(), await key)
-      : await f.readAsString();
+  Future<String> _readText(File f) async {
+    if (!encrypted) return f.readAsString();
+    if (opener != null) {
+      try {
+        final plain = await opener!(f.path);
+        if (plain != null) return utf8.decode(plain);
+      } catch (e) {
+        logQuiet('openFile', e);
+      }
+    }
+    return decryptWalletText(await f.readAsBytes(), await key);
+  }
 
   Future<void> _writeText(File target, String text,
       {bool keepBackup = false}) async {
@@ -131,14 +180,14 @@ class Storage {
 
   /// Moves unencrypted files from older versions into encrypted storage.
   Future<void> _migratePlain() async {
-    if (!encrypted) return;
+    if (!encrypted || _migrated) return;
     for (final pair in [
       ['wallet.json', 'wallet.enc'],
       ['security.json', 'security.enc']
     ]) {
       final plain = File(_path(pair[0])), target = File(_path(pair[1]));
-      if (await plain.exists()) {
-        if (!await target.exists()) {
+      if (plain.existsSync()) {
+        if (!target.existsSync()) {
           final text = await plain.readAsString();
           jsonDecode(text);
           await _writeText(target, text);
@@ -152,20 +201,52 @@ class Storage {
       'security.pending'
     ]) {
       final f = File(_path(name));
-      if (await f.exists()) await f.delete();
+      if (f.existsSync()) await f.delete();
+    }
+    _migrated = true;
+  }
+
+  bool _migrated = false;
+
+  /// The phone stopped between moving the old file aside and putting the new
+  /// one in its place: the new one is complete and holds the last change.
+  Future<void> _finishSave() async {
+    final pending = File(_path('wallet.pending'));
+    if (file.existsSync() || !pending.existsSync()) return;
+    try {
+      Wallet.decode(await _readText(pending));
+      await pending.rename(file.path);
+    } catch (e) {
+      logQuiet('pending save', e);
     }
   }
 
   Future<Wallet> load() => serial(() async {
+        await _finishSave();
         await _migratePlain();
-        if (!await file.exists()) {
-          if (await backup.exists()) {
+        if (!file.existsSync()) {
+          if (backup.existsSync()) {
             return Wallet.decode(await _readText(backup));
           }
           return Wallet();
         }
-        return Wallet.decode(await _readText(file));
+        return Wallet.decode(await _readJson(file));
       });
+
+  /// The content of [f], read straight from its bytes when the phone has
+  /// opened it: quicker than making one long text of it first.
+  Future<dynamic> _readJson(File f) async {
+    if (encrypted && opener != null) {
+      try {
+        final plain = await opener!(f.path);
+        if (plain != null) return utf8.decoder.fuse(json.decoder).convert(plain);
+      } catch (e) {
+        logQuiet('openFile', e);
+      }
+      return decryptWalletText(await f.readAsBytes(), await key);
+    }
+    return _readText(f);
+  }
 
   /// Last good generation, offered by the recovery screen.
   Future<Wallet?> loadBackup() => serial(() async {
@@ -203,7 +284,7 @@ class Storage {
   Future<Data> security() => serial(() async {
         await _migratePlain();
         final f = _securityFile;
-        return await f.exists()
+        return f.existsSync()
             ? Map<String, dynamic>.from(jsonDecode(await _readText(f)))
             : <String, dynamic>{};
       });
@@ -520,11 +601,22 @@ class Reminders {
   static final plugin = FlutterLocalNotificationsPlugin();
   static bool _asked = false;
   static const maxScheduled = 400;
-  static Future<void> init() async {
-    tzdata.initializeTimeZones();
-    await plugin.initialize(
-        settings: const InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+  static Future<void>? _ready;
+
+  /// Starts the notifications plugin the first time it is needed instead of
+  /// while the app opens. A failed start is tried again next time. (Times
+  /// are given in UTC, which needs no time zone tables.)
+  static Future<void> ready() {
+    final pending = _ready ??= () async {
+      await loadOtherPlugins();
+      await plugin.initialize(
+          settings: const InitializationSettings(
+              android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+    }();
+    pending.then((_) {}, onError: (Object _) {
+      if (identical(_ready, pending)) _ready = null;
+    });
+    return pending;
   }
 
   /// System reminders for unfinished tasks as their time approaches: the
@@ -542,9 +634,7 @@ class Reminders {
           DateTime.tryParse('${t['due']}T${timed ? time : '09:00'}:00');
       if (d == null || !d.isAfter(at)) continue;
       final title = '${t['t']}', clock = timed ? ' · $time' : '';
-      final eve = DateTime.parse('${t['due']}')
-          .subtract(const Duration(days: 1))
-          .add(const Duration(hours: 20));
+      final eve = _clock('${t['due']}', -1, 20);
       if (eve.isAfter(at)) {
         due.add(MapEntry({
           't': english
@@ -572,6 +662,72 @@ class Reminders {
     return due;
   }
 
+  /// Zakat: at 9:00 a month, a week and a day before the end of the year,
+  /// and on the day itself.
+  static List<MapEntry<Data, DateTime>> zakatReminders(Wallet w,
+      [DateTime? now]) {
+    final at = now ?? DateTime.now(), english = w.s['lang'] == 'en';
+    if (!w.zakatOn || ZakatPrices.pending) return [];
+    final z = w.zakat();
+    if ((z['missing'] as List).isNotEmpty || z['due'] == null) return [];
+    final due = '${z['due']}',
+        day = DateTime.parse(due),
+        when = '${hijriLabel(due, english: english)} ($due)',
+        about = '${zakatAbout(n(z['expectedLeft']))} ${w.base}';
+    return [
+      for (final before in [30, 7, 1, 0])
+        if (DateTime(day.year, day.month, day.day - before, 9) case final t
+            when t.isAfter(at))
+          MapEntry({
+            't': before == 0
+                ? english
+                    ? '🕌 Your zakat year ends today — about $about. Open the app for the exact amount.'
+                    : '🕌 حال الحول على أموالك اليوم — الزكاة نحو $about. افتح التطبيق لمعرفة القيمة الدقيقة.'
+                : english
+                    ? '🕌 Zakat falls due in $before ${before == 1 ? 'day' : 'days'}, on $when — about $about'
+                    : '🕌 موعد زكاتك ${before == 1 ? 'غدًا' : before == 7 ? 'بعد أسبوع' : 'بعد 30 يومًا'}، $when — نحو $about',
+            'ch': 'zakat'
+          }, t)
+    ];
+  }
+
+  /// Hundredths → text with three significant digits: a scheduled reminder
+  /// is written ahead, so it gives an estimate.
+  static String zakatAbout(double value) {
+    final v = value / 100;
+    if (v < 100) return v.toStringAsFixed(0);
+    var unit = 1;
+    while (v / unit >= 1000) {
+      unit *= 10;
+    }
+    return '${(v / unit).round() * unit}';
+  }
+
+  /// [hour] o'clock on the day [shift] days from [date], also when the clocks
+  /// change in between (a day is not always 24 hours).
+  static DateTime _clock(String date, int shift, int hour) {
+    final d = DateTime.parse(date);
+    return DateTime(d.year, d.month, d.day + shift, hour);
+  }
+
+  static String? _zakatPlan;
+
+  /// Schedules again when the date or the estimate moved (new entries, new
+  /// gold prices), not on every save.
+  static Future<void> syncZakat(Wallet w) async {
+    final plan = [
+      for (final r in zakatReminders(w)) '${r.value}|${r.key['t']}'
+    ].join('\n');
+    if (plan == _zakatPlan) return;
+    _zakatPlan = plan;
+    try {
+      await sync(w);
+    } catch (_) {
+      _zakatPlan = null; // Tried again next time.
+      rethrow;
+    }
+  }
+
   static Future<void> _permission() async {
     if (_asked) return;
     _asked = true;
@@ -580,7 +736,18 @@ class Reminders {
     await android?.requestNotificationsPermission();
   }
 
-  static Future<void> sync(Wallet w) async {
+  static Future<void> _syncing = Future.value();
+
+  /// One at a time: every run clears the plan and writes it again, so two at
+  /// once would leave reminders of the older one behind.
+  static Future<void> sync(Wallet w) {
+    final run = _syncing.then((_) => _sync(w));
+    _syncing = run.then((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  static Future<void> _sync(Wallet w) async {
+    await ready();
     final due = taskReminders(w);
     // Debts: a reminder at 9:00 two days before the due date (or on the due
     // day itself when that is already closer).
@@ -592,16 +759,13 @@ class Reminders {
         var scheduled = 0;
         for (final e in w.debtSchedule(d)) {
           if (n(e['left']) <= 0.5 || scheduled >= 24) continue;
-          final day = DateTime.parse('${e['date']}');
-          final before = day
-                  .subtract(const Duration(days: 1))
-                  .add(const Duration(hours: 9)),
-              same = day.add(const Duration(hours: 9));
+          final before = _clock('${e['date']}', -1, 9),
+              same = _clock('${e['date']}', 0, 9);
           final at = before.isAfter(DateTime.now()) ? before : same;
           if (!at.isAfter(DateTime.now())) continue;
           scheduled++;
           final amount =
-              '${(n(e['left']) / 100).toStringAsFixed(2)} ${d['cur']}';
+              '${(n(e['left']) / 100).toStringAsFixed(digits('${d['cur']}'))} ${d['cur']}';
           final first = n(e['i']) == 0;
           due.add(MapEntry({
             't': english
@@ -618,11 +782,8 @@ class Reminders {
       }
       if (d['arch'] == 1 || !validDate(d['due'])) continue;
       if (n(d['amt']) - n(d['paid']) <= 0) continue;
-      final dueDay = DateTime.parse('${d['due']}');
-      final early = dueDay
-              .subtract(const Duration(days: 2))
-              .add(const Duration(hours: 9)),
-          sameDay = dueDay.add(const Duration(hours: 9));
+      final early = _clock('${d['due']}', -2, 9),
+          sameDay = _clock('${d['due']}', 0, 9);
       final at = early.isAfter(DateTime.now()) ? early : sameDay;
       if (!at.isAfter(DateTime.now())) continue;
       final receivable = d['dir'] == 'out';
@@ -633,6 +794,7 @@ class Reminders {
         'ch': 'debt'
       }, at));
     }
+    due.addAll(zakatReminders(w));
     due.sort((a, b) => a.value.compareTo(b.value));
     if (due.isNotEmpty) await _permission();
     // Only the scheduled ones: alerts already in the notification shade stay.
@@ -649,6 +811,11 @@ class Reminders {
                   android: AndroidNotificationDetails(
                       'wallet_debts', 'الديون / Debts',
                       importance: Importance.high, priority: Priority.high))
+              : e.key['ch'] == 'zakat'
+              ? const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                      'wallet_zakat', 'الزكاة / Zakat',
+                      importance: Importance.high, priority: Priority.high))
               : const NotificationDetails(
                   android: AndroidNotificationDetails(
                       'wallet_tasks', 'المهام / Tasks',
@@ -664,7 +831,7 @@ class Reminders {
   /// Alerts that have their own scheduled reminder (tasks due today or
   /// tomorrow, debts due soon) are not posted twice.
   static bool scheduledAlert(String key) =>
-      ['tkd:', 'tks:', 'dsoon:', 'dinst:'].any(key.startsWith);
+      ['tkd:', 'tks:', 'dsoon:', 'dinst:', 'zksoon:'].any(key.startsWith);
 
   /// Unread alerts not posted before, most urgent first, at most [limit].
   static List<Data> alertsToPush(Wallet w, Set<String> pushed,
@@ -698,6 +865,7 @@ class Reminders {
       });
 
   static Future<void> _push(Wallet w) async {
+    await ready();
     final file = File(
         '${(await getApplicationSupportDirectory()).path}/pushed_alerts.json');
     if (_pushed == null) {

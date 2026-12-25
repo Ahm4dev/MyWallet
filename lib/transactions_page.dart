@@ -111,9 +111,9 @@ extension _TransactionsPageSections on _HomeState {
 
   // Each row keeps its own identity, so a changed amount counts only within
   // the same record, never from the row that used to be in its place.
-  Widget txTile(Data t) =>
-      KeyedSubtree(key: ValueKey('row-tx-${t['id']}'), child: _txTile(t));
-  Widget _txTile(Data t) {
+  Widget txTile(Data t, {bool last = false}) => KeyedSubtree(
+      key: ValueKey('row-tx-${t['id']}'), child: _txTile(t, last));
+  Widget _txTile(Data t, bool last) {
     final transfer = t['type'] == 'tr',
         income = t['type'] == 'in',
         color = transfer
@@ -127,8 +127,11 @@ extension _TransactionsPageSections on _HomeState {
         child: Container(
             padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
             decoration: BoxDecoration(
-                border: Border(
-                    bottom: BorderSide(color: ReferenceStyle.line(context)))),
+                border: last
+                    ? null
+                    : Border(
+                        bottom:
+                            BorderSide(color: ReferenceStyle.line(context)))),
             child: Row(children: [
               Container(
                   width: 36,
@@ -155,15 +158,19 @@ extension _TransactionsPageSections on _HomeState {
                       children: [
                     DisplayText(
                         transfer
-                            ? '${tr('من', 'From')} ${aName(t['acc'])} ${tr('إلى حساب', 'to')} ${aName(t['to'])}'
+                            ? '${tr('من', 'From')} ${isolateText(aName(t['acc']))} ${tr('إلى حساب', 'to')} ${isolateText(aName(t['to']))}'
                             : catName('${t['cat']}'),
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w700)),
                     DisplayText(
                         [
-                          if ('${t['note'] ?? ''}'.isNotEmpty) '${t['note']}',
-                          transfer ? tr('تحويل', 'Transfer') : aName(t['acc']),
-                          if ('${t['tm'] ?? ''}'.isNotEmpty) '${t['tm']}'
+                          if ('${t['note'] ?? ''}'.isNotEmpty)
+                            isolateText('${t['note']}'),
+                          transfer
+                              ? tr('تحويل', 'Transfer')
+                              : isolateText(aName(t['acc'])),
+                          if ('${t['tm'] ?? ''}'.isNotEmpty)
+                            isolateText('${t['tm']}')
                         ].join(' · '),
                         style: TextStyle(
                             fontSize: 11,
@@ -278,7 +285,7 @@ extension _TransactionsPageSections on _HomeState {
                   ])
                 ]));
           }),
-        ...e.value.map(txTile)
+        for (final t in e.value) txTile(t, last: identical(t, list.last))
       ],
       if (list.isEmpty)
         empty('لا توجد حركات للفترة', 'No transactions in this period',
@@ -382,15 +389,10 @@ extension _TransactionsPageSections on _HomeState {
     }
     final ledgerNet = receipts - payments + (adjustOnly ? 0 : ledgerAdjustment);
     final upcoming = txOptions['period'] == 'm' || txOptions['period'] == null
-        ? sortedTx(after: to)
-            .where((t) =>
-                '${t['date']}'.compareTo(to) > 0 &&
-                '${t['date']}'.compareTo(today) > 0 &&
-                (filter == 'all' || t['type'] == filter) &&
-                (accFilter.isEmpty ||
-                    t['acc'] == accFilter ||
-                    t['to'] == accFilter))
-            .toList()
+        // The nearest first, and under the same filters as the list.
+        ? w.filteredTransactions(
+            shiftDate(to.compareTo(today) > 0 ? to : today, 1), '9999-12-31',
+            options: {...listOptions, 'sort': 'old'})
         : <Data>[];
     return [
       filterSlot(txFiltersOpen, transactionFilterCard),
@@ -431,7 +433,7 @@ extension _TransactionsPageSections on _HomeState {
                   'They do not affect the current balance until their date'),
               style: TextStyle(
                   fontSize: 11, color: ReferencePalette.of(context).muted)),
-          ...upcoming.take(15).map(txTile)
+          for (final t in upcoming.take(15)) txTile(t)
         ])),
       ReferenceCard(child: Column(children: transactionGroups(shown))),
       if (shown.length < list.length)
@@ -459,6 +461,20 @@ extension _TransactionsPageSections on _HomeState {
 
   /// Rows of the transactions list shown so far; grows while scrolling.
 
+  /// An ordinary entry on accounts still in use. Debts, gold, installments,
+  /// adjustments and fees belong to their own records.
+  bool copyable(Data t) {
+    if (adj(t) ||
+        ['lot', 'amortId', 'feeFor', 'peId'].any((k) => t[k] != null)) {
+      return false;
+    }
+    final from = w.account(t['acc']), to = w.account(t['to']);
+    if (from == null || from['arch'] == 1) return false;
+    return t['type'] == 'tr'
+        ? w.liquid(from) && to != null && w.liquid(to) && to['arch'] != 1
+        : w.liquid(from) || from['type'] == 'pre';
+  }
+
   Future<void> transactionActions(Data t) async {
     await showModalBottomSheet(
         context: context,
@@ -476,7 +492,16 @@ extension _TransactionsPageSections on _HomeState {
                     Navigator.pop(ctx);
                     transactionForm(existing: t);
                   }),
-              if (w.linked(t))
+              if (copyable(t))
+                ListTile(
+                    leading: const Icon(Icons.copy_outlined),
+                    title: DisplayText(tr('تكرار بتاريخ اليوم', 'Repeat today')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      transactionForm(copy: t);
+                    }),
+              // A gold purchase means nothing without its piece.
+              if (w.linked(t) && t['lot'] == null)
                 ListTile(
                     leading: const Icon(Icons.link_off),
                     title: DisplayText(tr('فصل الارتباط', 'Unlink')),

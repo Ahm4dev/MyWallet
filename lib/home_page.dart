@@ -185,7 +185,7 @@ extension _HomePageSections on _HomeState {
                               style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w800,
-                                  color: selected ? Colors.white : c.text)),
+                                  color: selected ? c.onPrimary : c.text)),
                           DisplayText(
                               m == monthNow
                                   ? tr('الشهر الحالي', 'This month')
@@ -267,7 +267,9 @@ extension _HomePageSections on _HomeState {
                         ? colors.primarySoft
                         : colors.panel,
                 borderRadius: BorderRadius.circular(12)),
-            child: Column(children: [
+            child: Column(mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: label.isEmpty ? MainAxisSize.min : MainAxisSize.max,
+                children: [
               if (label.isNotEmpty)
                 DisplayText(label,
                     textAlign: TextAlign.center,
@@ -279,6 +281,7 @@ extension _HomePageSections on _HomeState {
                             ? Colors.white.withValues(alpha: .85)
                             : labelColor ?? colors.muted)),
               ReferenceMoneyText(value,
+                  oneLine: hero && label.isEmpty,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: valueSize ?? (hero ? 13 : 15),
@@ -295,8 +298,7 @@ extension _HomePageSections on _HomeState {
         cash = w.cash('$cm-01', today, incomePeriod: true),
         current = DateTime.parse(today),
         count = DateTime(current.year, current.month + 1, 0).day,
-        left = count - current.day + 1,
-        forecast = SpendingForecast.month(w);
+        left = count - current.day + 1;
     final budget = knownBudget(cm);
     final available = known(w.available),
         saved = known(() => w.accounts
@@ -339,11 +341,8 @@ extension _HomePageSections on _HomeState {
           decoration: BoxDecoration(
               border: Border(
                   top: BorderSide(color: Colors.white.withValues(alpha: .19)))),
-          key: label == tr('المبالغ المجنبة للادخار', 'Reserved savings')
-              ? const ValueKey('home-hero-reserve-divider')
-              : null,
-          child: SizedBox(
-              height: 20.2,
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 20.2),
               child: Row(children: [
                 Expanded(
                     child: DisplayText(label,
@@ -362,6 +361,8 @@ extension _HomePageSections on _HomeState {
       final after = available == null || budgetLeft == null
           ? null
           : available - budgetLeft;
+      final hasReserve =
+          w.accounts.any((a) => w.liquid(a) && w.reserved(a) > 0);
       return ReferenceCard(
           hero: true,
           feature: true,
@@ -397,12 +398,7 @@ extension _HomePageSections on _HomeState {
                           fontSize: 12, color: Colors.white.withValues(alpha: .85)))
                 ])),
             Padding(
-                padding: EdgeInsets.only(
-                    top: 2,
-                    bottom:
-                        w.accounts.any((a) => w.liquid(a) && w.reserved(a) > 0)
-                            ? 0
-                            : 8),
+                padding: EdgeInsets.only(top: 2, bottom: hasReserve ? 0 : 8),
                 child: CountUpMoney(
                     key: const ValueKey('home-hero-balance'),
                     value: available,
@@ -413,8 +409,18 @@ extension _HomePageSections on _HomeState {
                         height: 1.2,
                         letterSpacing: -.3,
                         fontWeight: FontWeight.w800))),
-            if (w.accounts.any((a) => w.liquid(a) && w.reserved(a) > 0))
-              edgeRow(tr('المبالغ المجنبة للادخار', 'Reserved savings'), saved),
+            // Close under the total and well above the progress bar, which has
+            // nothing to do with it.
+            if (hasReserve)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: ReferenceMoneyText(
+                      '${tr('مجنب للادخار', 'Reserved savings')}: ${visible(saved)}',
+                      key: const ValueKey('home-hero-reserve'),
+                      style: TextStyle(
+                          fontSize: 11,
+                          height: 1.4,
+                          color: Colors.white.withValues(alpha: .8)))),
             if (mode != 'off')
               Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -453,7 +459,7 @@ extension _HomePageSections on _HomeState {
                                                     .withValues(alpha: .95)))
                                       ]))),
                       ]))),
-            Row(children: [
+            EqualRow(children: [
               for (final pair in [
                 [tr('إيرادات', 'Income'), incoming],
                 [tr('مصروفات', 'Expenses'), spent],
@@ -479,19 +485,24 @@ extension _HomePageSections on _HomeState {
     }
 
     Widget accountBlock() {
+      // Without any account the card at the top already offers to add one.
+      if (!w.accounts.any((a) => w.liquid(a) && a['arch'] != 1)) {
+        return const SizedBox.shrink();
+      }
       final visibleAccounts = sortedAccounts()
           .where((a) => a['arch'] != 1 && w.balance(a).round() != 0)
           .toList();
       return ReferenceCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Empty, the card has its own add button.
         sectionTitle(tr('الحسابات', 'Accounts'),
-            action: tr('+ حساب', '+ Account'), onPressed: () => accountForm()),
+            action: visibleAccounts.isEmpty ? null : tr('+ حساب', '+ Account'),
+            onPressed: () => accountForm()),
         for (var i = 0; i < visibleAccounts.length; i++)
           accountTile(visibleAccounts[i],
               separator: i < visibleAccounts.length - 1),
-        if (!w.accounts.any(
-            (a) => w.liquid(a) && a['arch'] != 1 && w.balance(a).round() != 0))
+        if (visibleAccounts.isEmpty)
           empty('أضف حسابًا', 'Add an account',
               action: '+ إضافة حساب',
               actionEn: '+ Add account',
@@ -500,13 +511,7 @@ extension _HomePageSections on _HomeState {
     }
 
     Widget monthBlock() {
-      final stats = w.month(cm),
-          previous = addMonths('$cm-01', -1).substring(0, 7),
-          comparison = w.query('$previous-01',
-              '$previous-${min(current.day, SpendingForecast.days(previous)).toString().padLeft(2, '0')}'),
-          delta = n(comparison['o']) > 0
-              ? (n(spent) - n(comparison['o'])) / n(comparison['o']) * 100
-              : null;
+      final stats = w.month(cm);
       return ReferenceCard(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -515,7 +520,9 @@ extension _HomePageSections on _HomeState {
             action: tr('التقارير', 'Reports'),
             onPressed: () => refreshView(() => tab = 4)),
         const SizedBox(height: 6),
-        Row(children: [
+        // The green card above already shows these two, unless it is hidden.
+        if (!rows(w.s['home']).any((c) => c['k'] == 'hero' && c['on'] != 0)) ...[
+        EqualRow(children: [
           Expanded(
               child: smallMetric(tr('إيرادات', 'Income'), money(incoming),
                   color: ReferencePalette.of(context).income)),
@@ -524,8 +531,9 @@ extension _HomePageSections on _HomeState {
               child: smallMetric(tr('مصروفات', 'Expenses'), money(spent),
                   color: ReferencePalette.of(context).expense))
         ]),
-        const SizedBox(height: 8),
-        Row(children: [
+        const SizedBox(height: 8)
+        ],
+        EqualRow(children: [
           Expanded(
               child: smallMetric(
                   tr('صافي الإيرادات والمصروفات', 'Income less expenses'),
@@ -538,71 +546,7 @@ extension _HomePageSections on _HomeState {
                   tinted: true))
         ]),
         const SizedBox(height: 10),
-        ReferenceSegments(
-            fontSize: 14,
-            labels: [
-              DisplayText(tr('تراكمي', 'Cumulative')),
-              DisplayText(tr('يومي', 'Daily'))
-            ],
-            selected: monthCumulative ? 0 : 1,
-            onChanged: (i) => refreshView(() => monthCumulative = i == 0)),
-        const SizedBox(height: 8),
-        if (q['invalid'] != true)
-          ReferenceFlowChart(
-              daily: flowDays(cm, q),
-              onDay: (day) => drillTransactions(from: day, to: day),
-              cumulative: monthCumulative,
-              hidden: w.s['hide'] == 1,
-              hindi: !en && w.s['nfmt'] == 'hindi',
-              budget: n(budget?['plan']),
-              onAdd: () => transactionForm(),
-              forecast: rows(forecast?['daily']),
-              format: (v) => fmt(v),
-              english: en),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-              child: smallMetric(
-                  tr('متوسط يومي', 'Daily average'),
-                  labelSize: 10.4,
-                  labelWeight: FontWeight.w400,
-                  labelColor: ReferencePalette.of(context).dark
-                      ? ReferencePalette.of(context).muted
-                      : const Color(0xff64748b),
-                  valueSize: 13,
-                  money(spent == null
-                      ? null
-                      : (n(spent) / current.day).roundToDouble()))),
-          const SizedBox(width: 5),
-          Expanded(
-              child: smallMetric(
-                  tr('المتوقع بنهاية الشهر', 'Expected month end'),
-                  labelSize: 10.4,
-                  labelWeight: FontWeight.w400,
-                  labelColor: ReferencePalette.of(context).dark
-                      ? ReferencePalette.of(context).muted
-                      : const Color(0xff64748b),
-                  valueSize: 13,
-                  money(forecast?['total']))),
-          const SizedBox(width: 5),
-          Expanded(
-              child: smallMetric(
-                  tr('مقابل الشهر الماضي', 'Vs previous month'),
-                  labelSize: 10.4,
-                  labelWeight: FontWeight.w400,
-                  labelColor: ReferencePalette.of(context).dark
-                      ? ReferencePalette.of(context).muted
-                      : const Color(0xff64748b),
-                  valueSize: 13,
-                  delta == null
-                      ? '—'
-                      : '${delta > 0 ? '▲' : '▼'} ${delta.abs().toStringAsFixed(2)}٪',
-                  color: delta == null
-                      ? null
-                      : delta > 0
-                          ? ReferencePalette.of(context).expense
-                          : ReferencePalette.of(context).income))
-        ])
+        flowChartBlock(currentMonthRange(), q, withForecast: true)
       ]));
     }
 
@@ -681,6 +625,19 @@ extension _HomePageSections on _HomeState {
         () => openDynamic(
             tr('الحركات المتكررة', 'Recurring transactions'), recurringPage)
       ],
+      [
+        '🕌',
+        tr('الزكاة', 'Zakat'),
+        zakatSummary(),
+        openZakat
+      ],
+      [
+        '✅',
+        tr('المهام والملاحظات', 'Tasks and notes'),
+        notesSummary(),
+        () => openDynamic(tr('المهام والملاحظات', 'Tasks and notes'), notesHub,
+            onSwipe: notesSwipe)
+      ]
     ];
     Widget heading(String text) => Padding(
         padding: const EdgeInsetsDirectional.only(start: 4, top: 6, bottom: 8),
@@ -738,16 +695,6 @@ extension _HomePageSections on _HomeState {
                             tools[j][3] as VoidCallback))
                   ]
                 ]))),
-      ReferenceCard(
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-          child: moreRow(
-              '✅',
-              tr('المهام والملاحظات', 'Tasks and notes'),
-              '${w.list('tasks').where((t) => n(t['d']) == 0).length} ${tr('مهمة مفتوحة', 'open tasks')} · ${w.list('notes').length} ${tr('ملاحظة', 'notes')}',
-              () => openDynamic(tr('المهام والملاحظات', 'Tasks and notes'),
-                  notesHub,
-                  onSwipe: notesSwipe),
-              divider: false)),
       heading(tr('الإعدادات', 'Settings')),
       ReferenceCard(
           key: const ValueKey('more-settings'),
@@ -807,6 +754,19 @@ extension _HomePageSections on _HomeState {
   }
 
   /// Opens the settings: they now live on the More tab.
+  /// "3 open tasks · 2 notes"; words instead of a dash when there are none.
+  String notesSummary() {
+    final open = w.list('tasks').where((t) => n(t['d']) == 0).length,
+        notes = w.list('notes').length;
+    if (open == 0 && notes == 0) {
+      return tr('قائمة مهامك وملاحظاتك', 'Your to-do list and notes');
+    }
+    return [
+      if (open > 0) '$open ${tr('مهمة مفتوحة', 'open tasks')}',
+      if (notes > 0) '$notes ${tr('ملاحظة', 'notes')}'
+    ].join(' · ');
+  }
+
   void showSettings() => refreshView(() {
         tab = 5;
         detail = null;
@@ -864,7 +824,7 @@ extension _HomePageSections on _HomeState {
   }
 
   Widget moreRow(String icon, String title, String subtitle, VoidCallback onTap,
-          {bool divider = true}) =>
+          {bool divider = true, bool? selected}) =>
       InkWell(
           onTap: onTap,
           child: Container(
@@ -900,8 +860,13 @@ extension _HomePageSections on _HomeState {
                               fontWeight: FontWeight.w600,
                               color: ReferencePalette.of(context).muted))
                     ])),
-                Icon(Icons.chevron_left,
-                    size: 18, color: ReferencePalette.of(context).muted)
+                // A choice shows a tick; everything else opens a page.
+                if (selected == null)
+                  Icon(en ? Icons.chevron_right : Icons.chevron_left,
+                      size: 18, color: ReferencePalette.of(context).muted)
+                else if (selected)
+                  Icon(Icons.check_circle_rounded,
+                      size: 20, color: ReferencePalette.of(context).primary)
               ])));
 
   Future<void> voiceInput() async {
@@ -956,6 +921,10 @@ extension _HomePageSections on _HomeState {
               };
             },
             navigate: (target) {
+              // Asked from a page above the tabs: go back to them first.
+              if (target != 'set' && target != 'alr') {
+                Navigator.of(context).popUntil((r) => r.isFirst);
+              }
               final tabs = {
                 'home': 0,
                 'tx': 1,

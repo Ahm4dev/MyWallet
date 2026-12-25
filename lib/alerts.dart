@@ -1,18 +1,22 @@
 import 'engine.dart';
 import 'debt_plan.dart';
 import 'original_metadata.dart';
+import 'hijri_date.dart';
+import 'zakat.dart';
 
 extension WalletAlerts on Wallet {
   // Price-age alerts look at the clock, so the cached list lasts an hour
   // at most (and until the next change, like every cached total).
   List<Data> alertList() => remember(
-      'alerts|${walletClock().hour}|${s['lang']}', _alertList);
+      'alerts|${walletClock().hour}|${s['lang']}'
+      '|${ZakatPrices.revision}|${ZakatPrices.pending}',
+      _alertList);
 
   List<Data> _alertList() {
     final result = <Data>[], english = s['lang'] == 'en';
     String tr(String ar, String en) => english ? en : ar;
     String cash(dynamic v, [String? c]) =>
-        v == null ? '—' : '${(n(v) / 100).toStringAsFixed(2)} ${c ?? base}';
+        v == null ? '—' : '${(n(v) / 100).toStringAsFixed(digits(c ?? base))} ${c ?? base}';
     void add(String k, String icon, String text,
             {String level = 'warn',
             String? go,
@@ -90,7 +94,7 @@ extension WalletAlerts on Wallet {
             level: 'ok', go: 'sav');
       } else if (validDate(g['date'])) {
         final days =
-            DateTime.parse(g['date']).difference(DateTime.parse(today)).inDays;
+            daysBetween(today, g['date']);
         if (days < 0) {
           add('gover:${g['id']}', '⏰',
               '${tr('تجاوز الموعد', 'Deadline passed')}: ${g['name']}',
@@ -101,8 +105,7 @@ extension WalletAlerts on Wallet {
               go: 'sav', level: 'info');
       }
     }
-    final tomorrow =
-        dateKey(DateTime.parse(today).add(const Duration(days: 1)));
+    final tomorrow = shiftDate(today, 1);
     for (final task in list('tasks')) {
       if (n(task['d']) != 0 || !validDate(task['due'])) continue;
       final due = '${task['due']}';
@@ -146,7 +149,7 @@ extension WalletAlerts on Wallet {
       final next = d['arch'] == 1 ? null : nextDebtInstallment(d);
       if (next != null) {
         final date = '${next['date']}',
-            days = DateTime.parse(date).difference(DateTime.parse(today)).inDays,
+            days = daysBetween(today, date),
             receivable = d['dir'] == 'out',
             label = n(next['i']) == 0
                 ? '${tr(receivable ? 'بدء التحصيل' : 'بدء السداد', receivable ? 'Collection starts' : 'Repayment starts')} · ${tr('القسط', 'Installment')} 1/${debtPlan(d)!['n']}'
@@ -167,7 +170,7 @@ extension WalletAlerts on Wallet {
       final left = debtLeftAt(d, today);
       if (left <= 0) continue;
       final due = '${d['due']}',
-          days = DateTime.parse(due).difference(DateTime.parse(today)).inDays,
+          days = daysBetween(today, due),
           receivable = d['dir'] == 'out',
           amount = cash(left, '${d['cur']}');
       if (days < 0) {
@@ -210,6 +213,33 @@ extension WalletAlerts on Wallet {
                 screen: 'pe');
           }
           break;
+        }
+      }
+    }
+    if (zakatOn && !ZakatPrices.pending) {
+      final z = zakat();
+      if ((z['missing'] as List).isEmpty) {
+        String when(dynamic date) =>
+            '${hijriLabel('$date', english: english)} ($date)';
+        final due = rows(z['years']).where((y) => n(y['left']) > 0).toList();
+        if (due.isNotEmpty) {
+          final last = due.last;
+          add('zkdue:${last['due']}', '🕌',
+              '${tr('حال الحول على أموالك في', 'Your zakat year ended on')} ${when(last['due'])} — ${tr('الزكاة المستحقة', 'zakat due')} ${cash(z['outstanding'])}',
+              level: 'danger', screen: 'zakat');
+        }
+        final days = z['days'];
+        if (days is int && days <= 30) {
+          add('zksoon:${z['due']}', '🕌',
+              '${tr('يحول الحول على أموالك في', 'Your zakat year ends on')} ${when(z['due'])} · ${days == 0 ? tr('اليوم', 'today') : '${tr('المتبقي', 'left')}: ${daysText(days, english: english)}'} — ${tr('الزكاة المتوقعة', 'expected zakat')} ${cash(z['expectedLeft'])}',
+              level: 'info', screen: 'zakat');
+        } else if (z['start'] != null &&
+            due.isEmpty &&
+            daysBetween('${z['start']}', today) <= 30 &&
+            !rows(z['years']).any((y) => y['due'] == z['start'])) {
+          add('zkstart:${z['start']}', '🕌',
+              '${tr('بلغ مالك نصاب الزكاة في', 'Your wealth reached the zakat nisab on')} ${when(z['start'])} — ${tr('يحول الحول في', 'the year ends on')} ${when(z['due'])}',
+              level: 'info', screen: 'zakat');
         }
       }
     }

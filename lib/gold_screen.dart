@@ -14,6 +14,7 @@ import 'reference_palette.dart';
 import 'services.dart';
 import 'source_panel.dart';
 import 'gold_plot.dart';
+import 'zakat.dart';
 import 'currency_display.dart';
 
 class GoldScreen extends StatefulWidget {
@@ -170,6 +171,7 @@ class _GoldScreenState extends State<GoldScreen> {
           final h = await market.history(selection: '${w.s['ghs'] ?? 'auto'}');
           bars = rows(h['bars']);
           historyInfo = h;
+          ZakatPrices.loadBars(bars);
         }(),
         () async {
           try {
@@ -976,7 +978,7 @@ class _GoldScreenState extends State<GoldScreen> {
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w800,
                                           color: historyTab == (i == 1)
-                                              ? Colors.white
+                                              ? colors.onPrimary
                                               : colors.muted))))))
               ])),
           if (!historyTab) ...[

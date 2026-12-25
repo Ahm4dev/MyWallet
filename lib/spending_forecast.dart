@@ -8,15 +8,38 @@ class SpendingForecast {
   // and days many times (validation runs, groups, alphas).
   static final _days = <String, int>{}, _weekday = <String, int>{};
   static int days(String m) => _days.putIfAbsent(m, () {
-        final d = DateTime.parse('$m-01');
-        return DateTime.utc(d.year, d.month + 1, 0).day;
+        final (y, month) = _parts(m);
+        return DateTime.utc(y, month + 1, 0).day;
       });
-  static int weekday(String date) =>
-      _weekday.putIfAbsent(date, () => DateTime.parse(date).weekday % 7);
 
-  static String shift(String m, int count) =>
-      addMonths('$m-01', count).substring(0, 7);
+  /// Year and month of YYYY-MM. Read as numbers: a local DateTime asks the
+  /// phone for its time zone each time, which is slow in these loops.
+  static (int, int) _parts(String m) =>
+      (int.parse(m.substring(0, 4)), int.parse(m.substring(5, 7)));
+  static int weekday(String date) =>
+      _weekday.putIfAbsent(date, () {
+        final (y, m) = _parts(date);
+        return DateTime.utc(y, m, int.parse(date.substring(8, 10))).weekday % 7;
+      });
+
+  static String shift(String m, int count) {
+    final (y, month) = _parts(m);
+    final at = y * 12 + month - 1 + count;
+    return '${(at ~/ 12).toString().padLeft(4, '0')}-${(at % 12 + 1).toString().padLeft(2, '0')}';
+  }
+
   static String day(String m, int d) => '$m-${d.toString().padLeft(2, '0')}';
+
+  /// Weekday and part of the month of every day of [m], kept: the loops
+  /// below pass over the same days for every group and validation run.
+  static final _calendars = <String, List<(int, int)>>{};
+  static List<(int, int)> calendar(String m) =>
+      _calendars.putIfAbsent(m, () {
+        final count = days(m);
+        return [
+          for (var d = 1; d <= count; d++) (weekday(day(m, d)), phase(d, count))
+        ];
+      });
   static double sum(Iterable<num> values) => values.fold(0.0, (s, x) => s + x);
   static double quant(Iterable<num> values, double p) {
     final a = values.map((v) => v.toDouble()).toList()..sort();
@@ -41,8 +64,10 @@ class SpendingForecast {
   static Map<double, Data> statisticalAll(
       List<Data> input, String month, int cut, List<double> alphas) {
     final count = days(month),
+        monthStart = '$month-01',
+        cutDay = day(month, cut),
         prior = input
-            .where((r) => date(r).compareTo('$month-01') < 0)
+            .where((r) => date(r).compareTo(monthStart) < 0)
             .map(date)
             .toList()
           ..sort();
@@ -56,9 +81,9 @@ class SpendingForecast {
     for (var m = start; m.compareTo(month) < 0; m = shift(m, 1)) {
       months.add(m);
     }
-    final groups = <String, List<Data>>{};
+    final startDay = '$start-01', groups = <String, List<Data>>{};
     for (final r in input) {
-      if (date(r).compareTo(day(month, cut)) > 0) continue;
+      if (date(r).compareTo(cutDay) > 0) continue;
       groups.putIfAbsent('${r['key']}', () => []).add(r);
     }
     var learned = 0, cold = 0, bills = 0;
@@ -75,8 +100,8 @@ class SpendingForecast {
           manual = all.where((r) => r['controlled'] != true).toList(),
           hist = manual
               .where((r) =>
-                  date(r).compareTo('$start-01') >= 0 &&
-                  date(r).compareTo('$month-01') < 0)
+                  date(r).compareTo(startDay) >= 0 &&
+                  date(r).compareTo(monthStart) < 0)
               .toList(),
           current = manual.where((r) => date(r).startsWith(month)).toList(),
           currentAll = all.where((r) => date(r).startsWith(month)).toList();
@@ -101,9 +126,9 @@ class SpendingForecast {
             typical = median(amounts),
             spread = median(amounts.map((x) => (x - typical).abs())) /
                 (typical == 0 ? 1 : typical),
-            counts = positive.map((m) => rows(m['rows']).length),
+            counts = positive.map((m) => (m['rows'] as List<Data>).length),
             when = positive
-                .map((m) => median(rows(m['rows']).map(number)))
+                .map((m) => median((m['rows'] as List<Data>).map(number)))
                 .toList();
         final dueDay = median(when).round(),
             timingSpread = median(when.map((d) => (d - dueDay).abs())),
@@ -113,7 +138,7 @@ class SpendingForecast {
             timingSpread <= 4 &&
             latest.compareTo(shift(month, -2)) >= 0) {
           final atEnd = positive
-                      .where((m) => rows(m['rows'])
+                      .where((m) => (m['rows'] as List<Data>)
                           .every((r) => number(r) >= days(m['m']) - 2))
                       .length >=
                   positive.length * .6,
@@ -147,29 +172,30 @@ class SpendingForecast {
             dowN = zeros(7),
             ph = zeros(5),
             phN = zeros(5),
-            dailyHist = <String, double>{};
-        for (final r in hist) {
-          dailyHist[date(r)] =
-              (dailyHist[date(r)] ?? 0) + math.min(value(r), cap);
+            dailyHist = <String, List<double>>{};
+        for (final e in histByMonth.entries) {
+          final amounts = dailyHist[e.key] = zeros(31);
+          for (final r in e.value) {
+            amounts[number(r) - 1] += math.min(value(r), cap);
+          }
         }
         for (final m in monthly) {
-          final count = days(m['m']);
-          for (var d = 1; d <= count; d++) {
-            final dt = day(m['m'], d),
-                w = weekday(dt),
-                p = phase(d, count),
-                v = dailyHist[dt] ?? 0,
-                weight = n(m['weight']);
+          final cal = calendar(m['m']),
+              spent = dailyHist[m['m']],
+              weight = n(m['weight']);
+          for (var d = 0; d < cal.length; d++) {
+            final (w, p) = cal[d];
+            final v = spent == null ? 0.0 : spent[d];
             dow[w] += v * weight;
             dowN[w] += weight;
             ph[p] += v * weight;
             phN[p] += weight;
           }
         }
+        final thisMonth = calendar(month);
         final raw = List.generate(count, (i) {
-          final w = weekday(day(month, i + 1)),
-              p = phase(i + 1, count),
-              a = (dow[w] + rate * 7) / (dowN[w] + 7),
+          final (w, p) = thisMonth[i];
+          final a = (dow[w] + rate * 7) / (dowN[w] + 7),
               b = (ph[p] + rate * 14) / (phN[p] + 14);
           return rate > 0 ? a * b / rate : 0.0;
         });
@@ -249,10 +275,11 @@ class SpendingForecast {
       required String asOf}) {
     final count = days(month),
         cut = int.parse(asOf.substring(8)).clamp(0, count),
+        oldest = '${shift(month, -12)}-01',
         known = records
             .where((r) =>
                 date(r).compareTo(asOf) <= 0 &&
-                date(r).compareTo('${shift(month, -12)}-01') >= 0)
+                date(r).compareTo(oldest) >= 0)
             .toList(),
         actual = sum(known.where((r) => date(r).startsWith(month)).map(value));
     var alpha = .5, validation = 0;
@@ -394,6 +421,7 @@ class SpendingForecast {
         end = day(m, days(m)),
         records = <Data>[],
         scheduled = <Data>[],
+        now = today,
         existing = <String>{},
         keys = <String, String>{};
     var missing = false;
@@ -441,7 +469,7 @@ class SpendingForecast {
       final a = byId[t['acc']];
       if (a == null || !matches(a, '${t['cat']}')) continue;
       add(
-          '${t['date']}'.compareTo(today) <= 0 ? records : scheduled,
+          date.compareTo(now) <= 0 ? records : scheduled,
           t['date'],
           () => w.txBase(t),
           a,
@@ -473,9 +501,9 @@ class SpendingForecast {
         }
         final dt = DateTime.parse(d),
             next = rule['per'] == 'd'
-                ? dateKey(dt.add(const Duration(days: 1)))
+                ? shiftDate(d, 1)
                 : rule['per'] == 'w'
-                    ? dateKey(dt.add(const Duration(days: 7)))
+                    ? shiftDate(d, 7)
                     : addMonthsWithDay(
                         d,
                         rule['per'] == 'y' ? 12 : 1,

@@ -1806,8 +1806,7 @@ class VoiceEngine {
     }
     if (kind == 'avg') {
       final end = to.compareTo(today) > 0 ? today : to,
-          days =
-              DateTime.parse(end).difference(DateTime.parse(from)).inDays + 1;
+          days = daysBetween(from, end) + 1;
       return {
         'text':
             '${t('متوسط الإنفاق اليومي', 'Daily spending average')}: ${cash(days > 0 ? moneyRound(n(r['o']) / days, w.base) : null)}'

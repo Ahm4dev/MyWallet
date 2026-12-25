@@ -3647,3 +3647,76 @@ String referenceHijriDate(String date, {bool hindi = false}) {
           RegExp(r'\d'), (m) => '٠١٢٣٤٥٦٧٨٩'[int.parse(m[0]!)])
       : label;
 }
+
+int _epochDay(String date) {
+  final d = DateTime.parse(date);
+  return DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/
+      86400000;
+}
+
+/// Index in [_months] of the Hijri month holding [day], or -1 outside the
+/// table.
+int _monthIndex(int day) {
+  if (day < _months.first || day >= _months.last + 29) return -1;
+  var low = 0, high = _months.length - 1;
+  while (low < high) {
+    final mid = (low + high + 1) ~/ 2;
+    if (_months[mid] <= day) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return low;
+}
+
+String _fromEpochDay(int day) =>
+    DateTime.fromMillisecondsSinceEpoch(day * 86400000, isUtc: true)
+        .toIso8601String()
+        .substring(0, 10);
+
+/// Umm al-Qura [year, month (1-12), day] of a Gregorian date, or null
+/// outside AH 1300–1600.
+List<int>? hijriParts(String date) {
+  final day = _epochDay(date), i = _monthIndex(day);
+  return i < 0 ? null : [1300 + i ~/ 12, i % 12 + 1, day - _months[i] + 1];
+}
+
+/// The Gregorian date of the same Hijri day and month [years] Hijri years
+/// later. Day 30 becomes 29 when the later month has only 29 days.
+String addHijriYears(String date, int years) {
+  final day = _epochDay(date), i = _monthIndex(day), to = i + 12 * years;
+  if (i < 0 || to < 0 || to >= _months.length - 1) {
+    // Outside the table: the mean lunar year.
+    return _fromEpochDay(day + (years * 354.367).round());
+  }
+  final offset = day - _months[i], length = _months[to + 1] - _months[to];
+  return _fromEpochDay(_months[to] + (offset < length ? offset : length - 1));
+}
+
+/// "1 رمضان 1447" (month names in Latin letters for English).
+String hijriLabel(String date, {bool english = false, bool hindi = false}) {
+  final p = hijriParts(date);
+  if (p == null) return '';
+  const latin = [
+    'Muharram',
+    'Safar',
+    'Rabi I',
+    'Rabi II',
+    'Jumada I',
+    'Jumada II',
+    'Rajab',
+    'Shaaban',
+    'Ramadan',
+    'Shawwal',
+    'Dhul Qadah',
+    'Dhul Hijjah'
+  ];
+  final label = english
+      ? '${p[2]} ${latin[p[1] - 1]} ${p[0]}'
+      : '${p[2]} ${_names[p[1] - 1]} ${p[0]} هـ';
+  return hindi && !english
+      ? label.replaceAllMapped(
+          RegExp(r'\d'), (m) => '٠١٢٣٤٥٦٧٨٩'[int.parse(m[0]!)])
+      : label;
+}

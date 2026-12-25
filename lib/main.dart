@@ -49,6 +49,8 @@ import 'currency_picker.dart';
 import 'auto_backup.dart';
 import 'wallet_transition.dart';
 import 'debt_plan.dart';
+import 'zakat.dart';
+import 'zakat_history.dart';
 import 'backup_crypto.dart';
 import 'backup_password_ui.dart';
 
@@ -59,26 +61,18 @@ part 'transactions_page.dart';
 part 'accounts_pages.dart';
 part 'goals_gold_pages.dart';
 part 'budget_report_pages.dart';
+part 'flow_chart_block.dart';
+part 'zakat_page.dart';
 
 /// Light/dark mode and colour theme from the last run (kept by Android
 /// outside the encrypted wallet), used until the wallet has been read.
 Map<String, String>? walletBootTheme;
 
-void main() async {
+/// [args]: the saved mode and theme, handed over by MainActivity with the
+/// start itself, so nothing is waited for (none on the first run).
+void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    final saved = await const MethodChannel('mywallet/platform')
-        .invokeMapMethod<String, Object?>('bootTheme')
-        .timeout(const Duration(milliseconds: 300));
-    if (saved != null) {
-      walletBootTheme = {
-        for (final e in saved.entries)
-          if (e.value is String) e.key: e.value as String
-      };
-    }
-  } catch (_) {
-    // No saved mode yet (first run) or no answer: start as before.
-  }
+  if (args.length >= 2) walletBootTheme = {'mode': args[0], 'pal': args[1]};
   runApp(const WalletApp());
 }
 
@@ -106,6 +100,7 @@ class _HomeState extends State<WalletHome> {
         'rcn' => referenceReconciliations(),
         'rec' => referenceRecurring(),
         'notes' => notesHub(),
+        'zakat' => zakatPage(),
         _ => referenceSettings()
       };
   Wallet get w => widget.app.wallet;
@@ -114,6 +109,7 @@ class _HomeState extends State<WalletHome> {
   int tab = 0, accTab = 0, reportTab = 0, notesTab = 0, sourceTab = 0;
   bool statementAll = false;
   String categoryType = 'out', noteSearch = '', taskFilter = 'open';
+  String seenMonth = monthNow;
   String month = monthNow, filter = 'all', query = '', accFilter = '';
   bool busy = false, archived = false;
 
@@ -121,7 +117,7 @@ class _HomeState extends State<WalletHome> {
   void setBusy(bool value) {
     if (mounted) setState(() => busy = value);
   }
-  bool monthCumulative = true, reportCumulative = true;
+  bool flowCumulative = true;
   bool reportFiltersOpen = false, txFiltersOpen = false;
   // Reports: every smart insight shown, not only the most important ones.
   // The filter card opens in place under the header, pushing the page
@@ -180,11 +176,22 @@ class _HomeState extends State<WalletHome> {
   Timer? marketTimer;
   DateTime? lastGoldTry, lastFxTry;
   bool marketRunning = false;
+
+  /// True only for the very first picture after the app opens: it leaves out
+  /// the expected spending and the alerts count, the two slow sums, which
+  /// follow a moment after it is on the screen.
+  bool opening = false;
   @override
   void initState() {
     super.initState();
     ScrollingPageScaffold.forgetScrollPositions();
     if (!widget.app.widget.testMode) {
+      opening = true;
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized
+          .then((_) => Future<void>.delayed(const Duration(milliseconds: 60)))
+          .then((_) {
+        if (mounted) refreshView(() => opening = false);
+      });
       // The shortest configurable interval is 30 s, so a 15 s check suffices.
       marketTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         final active = !widget.app.locked &&
@@ -194,9 +201,12 @@ class _HomeState extends State<WalletHome> {
         if (active) maybeAutoBackup();
       });
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
+        // A due backup reads and encrypts the whole wallet: not while the
+        // first screen is appearing.
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (!mounted || widget.app.locked) return;
         await maybeAutoBackup();
-        remindBackup();
+        if (mounted) remindBackup();
       });
     }
   }
@@ -226,7 +236,7 @@ class _HomeState extends State<WalletHome> {
     if (exitArmedAt != null &&
         now.difference(exitArmedAt!) < const Duration(seconds: 2)) {
       exitArmedAt = null;
-      SystemNavigator.pop();
+      unawaited(leaveApp());
       return;
     }
     exitArmedAt = now;
@@ -241,24 +251,33 @@ class _HomeState extends State<WalletHome> {
     }
   }
 
+  /// Everything the phone's scheduled reminders are made from.
+  String reminderSource() =>
+      jsonEncode([w.s['debts'], w.s['tasks'], w.s['lang'], w.s['zakat']]);
+
+  /// Schedules the reminders again when what they are made from is no longer
+  /// [before]: after a change, and after undoing one.
+  void syncReminders(String before) {
+    if (widget.app.widget.testMode || reminderSource() == before) return;
+    unawaited(Reminders.sync(w)
+        .catchError((Object e) => logQuiet('reminders', e)));
+  }
+
   Future<bool> change(void Function() fn,
       {bool undo = true,
       bool announce = true,
       bool reportErrors = true,
       bool haptic = true}) async {
-    final old = w.copy(), before = jsonEncode(w.s);
+    // Kept as text and only decoded if the change is undone.
+    final before = jsonEncode(w.s);
     bool edited = false;
     try {
-      final schedule = jsonEncode([w.s['debts'], w.s['tasks'], w.s['lang']]);
+      final schedule = reminderSource();
       await widget.app.mutate(() {
         fn();
         edited = jsonEncode(w.s) != before;
       });
-      if (!widget.app.widget.testMode &&
-          jsonEncode([w.s['debts'], w.s['tasks'], w.s['lang']]) != schedule) {
-        unawaited(Reminders.sync(w)
-            .catchError((Object e) => logQuiet('reminders', e)));
-      }
+      syncReminders(schedule);
       if (edited) widget.app.pushAlerts();
       if (mounted) {
         setState(() {});
@@ -270,8 +289,11 @@ class _HomeState extends State<WalletHome> {
               onAction: undo
                   ? () async {
                       try {
+                        final undone = reminderSource();
                         await widget.app
-                            .mutate(() => widget.app.wallet = Wallet(old));
+                            .mutate(() => widget.app.wallet =
+                                Wallet(jsonDecode(before) as Data));
+                        syncReminders(undone);
                         if (mounted) setState(() {});
                       } catch (e) {
                         message('$e', error: true);
@@ -308,6 +330,29 @@ class _HomeState extends State<WalletHome> {
         ? '\u2066⃁ $amount\u2069'
         : '\u2068$amount ${symbol(c)}\u2069';
   }
+
+  /// dd/MM/yyyy, kept in one piece inside right-to-left text.
+  String showDate(dynamic date) => isolateText(
+      DateFormat('dd/MM/yyyy').format(DateTime.parse('$date')));
+
+  /// Alert texts carry plain values ("-20339.00 SAR", "2026-12-28"); shown
+  /// here like everywhere else in the app.
+  String readableAlert(String text) => text
+      // "(-20339.00 SAR)": the brackets already say it is negative.
+      .replaceAllMapped(
+          RegExp(r'\(-(\d+(?:\.\d+)?) ([A-Z]{3})\)'),
+          (m) => currencies.contains(m[2])
+              ? fmt(-double.parse(m[1]!) * 100, m[2])
+                  .replaceAll(' ', '\u00a0')
+              : m[0]!)
+      .replaceAllMapped(
+          RegExp(r'(-?)(\d+(?:\.\d+)?) ([A-Z]{3})\b'),
+          (m) => currencies.contains(m[3])
+              ? fmt(double.parse('${m[1]}${m[2]}') * 100, m[3])
+                  .replaceAll(' ', '\u00a0')
+              : m[0]!)
+      .replaceAllMapped(RegExp(r'\b\d{4}-\d{2}-\d{2}\b'),
+          (m) => validDate(m[0]) ? showDate(m[0]) : m[0]!);
 
   String safeMoney(double Function() fn, [String? c]) {
     try {
@@ -398,7 +443,7 @@ class _HomeState extends State<WalletHome> {
                                   ? Colors.white.withValues(alpha: .85)
                                   : labelColor))),
                   Flexible(
-                      fit: valueOnLeft ? FlexFit.tight : FlexFit.loose,
+                      fit: FlexFit.tight,
                       child: ReferenceMoneyText(value,
                           textAlign:
                               valueOnLeft ? TextAlign.left : TextAlign.end,
@@ -416,7 +461,14 @@ class _HomeState extends State<WalletHome> {
       Padding(
           padding: const EdgeInsets.all(28),
           child: Column(children: [
-            const Icon(Icons.inbox_outlined, size: 48, color: Colors.grey),
+            Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                    color: ReferencePalette.of(context).primarySoft,
+                    shape: BoxShape.circle),
+                child: Icon(Icons.inbox_outlined,
+                    size: 34, color: ReferencePalette.of(context).primary)),
             const SizedBox(height: 12),
             DisplayText(tr(ar, english), textAlign: TextAlign.center),
             if (action != null && onAction != null) ...[
@@ -983,14 +1035,12 @@ class _HomeState extends State<WalletHome> {
                                                           leading: k == 'dir'
                                                               ? [
                                                                   const Icon(
-                                                                      Icons
-                                                                          .call_made,
+                                                                      Icons.south_west,
                                                                       key: Key(
                                                                           'debt-lent-icon'),
                                                                       size: 16),
                                                                   const Icon(
-                                                                      Icons
-                                                                          .call_received,
+                                                                      Icons.north_east,
                                                                       key: Key(
                                                                           'debt-borrowed-icon'),
                                                                       size: 16)
@@ -1408,11 +1458,8 @@ class _HomeState extends State<WalletHome> {
                                                                       .text = day ==
                                                                           -1
                                                                       ? ''
-                                                                      : walletClock()
-                                                                          .add(Duration(days: day))
-                                                                          .toIso8601String()
-                                                                          .substring(0, 10)),
-                                                                  selected: controllers[k]!.text == (day == -1 ? '' : walletClock().add(Duration(days: day)).toIso8601String().substring(0, 10)))
+                                                                      : shiftDate(today, day)),
+                                                                  selected: controllers[k]!.text == (day == -1 ? '' : shiftDate(today, day)))
                                                           ]),
                                                           const SizedBox(
                                                               height: 4),
@@ -1769,9 +1816,15 @@ class _HomeState extends State<WalletHome> {
     return {for (final c in codes) c: c == 'SAR' ? '⃁' : symbol(c)};
   }
 
-  Map<String, String> accountOptions({bool cashOnly = false, String? except}) =>
+  /// [keep]: accounts a saved record already uses, offered even when
+  /// archived so that opening the record does not move it to another one.
+  Map<String, String> accountOptions(
+          {bool cashOnly = false,
+          String? except,
+          List<dynamic> keep = const []}) =>
       {
         for (final a in w.accounts.where((a) =>
+            keep.contains(a['id']) ||
             a['arch'] != 1 && (!cashOnly || w.liquid(a)) && a['id'] != except))
           '${a['id']}': '${a['name']} · ${symbol(a['cur'])}'
       };
@@ -1802,7 +1855,7 @@ class _HomeState extends State<WalletHome> {
         'incomePeriod': 1,
         'from': kind == 'open' ? '0001-01-01' : first,
         'to': kind == 'open'
-            ? dateKey(DateTime.parse(first).subtract(const Duration(days: 1)))
+            ? shiftDate(first, -1)
             : today,
         if (kind != 'open') 'cashFlow': kind,
       };
@@ -1946,7 +1999,7 @@ class _HomeState extends State<WalletHome> {
               fontWeight: FontWeight.w800,
               color: negative ? const Color(0xfffde68a) : Colors.white)));
 
-  Widget heroTiles(List<List<String>> tiles) => Row(children: [
+  Widget heroTiles(List<List<String>> tiles) => EqualRow(children: [
         for (var i = 0; i < tiles.length; i++) ...[
           if (i > 0) const SizedBox(width: 8),
           Expanded(
@@ -2018,16 +2071,6 @@ class _HomeState extends State<WalletHome> {
                   child: DisplayText(action,
                       style: TextStyle(fontSize: actionSize)))
           ]));
-  List<Data> flowDays(String period, Data q) {
-    final d = DateTime.parse('$period-01'),
-        count = DateTime(d.year, d.month + 1, 0).day;
-    return List.generate(count, (i) {
-      final date = '$period-${(i + 1).toString().padLeft(2, '0')}',
-          v = q['d'][date];
-      return {'date': date, 'i': n(v?['i']), 'o': n(v?['o'])};
-    });
-  }
-
   void sectionSwipe(DragEndDetails d) {
     if ((d.primaryVelocity ?? 0).abs() < 180) return;
     final step =
@@ -2058,9 +2101,17 @@ class _HomeState extends State<WalletHome> {
       tr('التقارير', 'Reports'),
       tr('المزيد', 'More')
     ];
+    // Left open into a new month: pages showing the current month follow it.
+    if (monthNow != seenMonth) {
+      if (month == seenMonth) month = monthNow;
+      seenMonth = monthNow;
+    }
+    // Undo or an import can take away the account being shown.
+    if (detail != null && w.account(detail) == null) detail = null;
     // One read scope per build: repeated balance reads are computed once.
     return w.readScope(() => ScrollingPageScaffold(
         key: ValueKey('wallet-page-$tab-${detail ?? ''}'),
+        visibleOnly: opening,
         // Back on the home tab no longer closes the app at once (an edge
         // swipe could do that by accident): a second back within two
         // seconds is needed.
@@ -2080,16 +2131,19 @@ class _HomeState extends State<WalletHome> {
             // One height on every tab so the green card starts at the same y.
             toolbarHeight: 64,
             titleSpacing: 12,
-            title: DisplayText(
-                detail == null
-                    ? titles[tab]
-                    : tr('كشف حساب', 'Account statement'),
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            title: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: DisplayText(
+                    detail == null
+                        ? titles[tab]
+                        : tr('كشف حساب', 'Account statement'),
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.w800))),
             leading: detail != null
                 ? IconButton(
                     onPressed: () => refreshView(() => detail = null),
-                    icon: const ReferenceIcon('backR'))
+                    icon: ReferenceIcon(en ? 'backL' : 'backR'))
                 : null,
             actions: [
               Padding(
@@ -2120,9 +2174,10 @@ class _HomeState extends State<WalletHome> {
                                       tr('الإشعارات', 'Notifications'),
                                       notifications),
                                   child: Badge(
-                                      isLabelVisible: w.unreadAlerts() > 0,
+                                      offset: const Offset(9, -9),
+                                      isLabelVisible: !opening && w.unreadAlerts() > 0,
                                       label: DisplayText(
-                                          '${min(99, w.unreadAlerts())}'),
+                                          opening ? '' : '${min(99, w.unreadAlerts())}'),
                                       child: ReferenceIcon('bell',
                                           color: ReferencePalette.of(context)
                                               .primary))))
@@ -2367,7 +2422,7 @@ class _HomeState extends State<WalletHome> {
             onPressed: goldAnalysis,
             minHeight: 28,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            child: DisplayText('${tr('تحليل الذهب', 'Gold analysis')} ‹',
+            child: DisplayText('${tr('تحليل الذهب ‹', 'Gold analysis ›')}',
                 style: const TextStyle(fontSize: 11)))
       ]),
       const SizedBox(height: 8),
@@ -2521,8 +2576,7 @@ class _HomeState extends State<WalletHome> {
         d = DateTime.parse('$month-01');
     var from = '$month-01', to = dateKey(DateTime(d.year, d.month + 1, 0));
     if (period == '7' || period == '30') {
-      from = dateKey(DateTime.parse(today)
-          .subtract(Duration(days: int.parse(period) - 1)));
+      from = shiftDate(today, 1 - int.parse(period));
       to = today;
     } else if (period == '3m' || period == '6m' || period == '12m') {
       from =
@@ -2569,10 +2623,11 @@ class _HomeState extends State<WalletHome> {
       }
     }
     if (report && to.compareTo(cutoff) > 0) to = cutoff;
+    // Days passed: up to today only. Income moved to the next month can
+    // stretch [to] past today, but those days have not passed yet.
     final empty = from.compareTo(to) > 0,
-        elapsed = empty
-            ? 0
-            : DateTime.parse(to).difference(DateTime.parse(from)).inDays + 1;
+        passed = to.compareTo(today) > 0 ? today : to,
+        elapsed = empty ? 0 : max(0, daysBetween(from, passed) + 1);
     String? pf, pt;
     if (period == 'm') {
       final previous = addMonths(from, -1).substring(0, 7);
@@ -2587,14 +2642,17 @@ class _HomeState extends State<WalletHome> {
           : '$previous-${min(int.parse(realEnd.substring(8)), SpendingForecast.days(previous)).toString().padLeft(2, '0')}';
     } else if (period == 'y') {
       final prev = d.year - 1,
-          monthTo = to.substring(5, 7),
+          end = from.compareTo(today) > 0 || to.compareTo(today) < 0
+              ? to
+              : today,
+          monthTo = end.substring(5, 7),
           maxDay = SpendingForecast.days('$prev-$monthTo');
       pf = '$prev-01-01';
       pt =
-          '$prev-$monthTo-${min(int.parse(to.substring(8)), maxDay).toString().padLeft(2, '0')}';
-    } else if (period != 'all' && !empty) {
-      pt = dateKey(DateTime.parse(from).subtract(const Duration(days: 1)));
-      pf = dateKey(DateTime.parse(from).subtract(Duration(days: elapsed)));
+          '$prev-$monthTo-${min(int.parse(end.substring(8)), maxDay).toString().padLeft(2, '0')}';
+    } else if (period != 'all' && elapsed > 0) {
+      pt = shiftDate(from, -1);
+      pf = shiftDate(from, -elapsed);
     }
     return {
       'from': from,
@@ -2618,7 +2676,7 @@ class _HomeState extends State<WalletHome> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             ReferenceIcon('filter',
                 size: 18,
-                color: open ? Colors.white : null),
+                color: open ? ReferencePalette.of(context).onPrimary : null),
             const SizedBox(width: 6),
             DisplayText(tr('فلاتر', 'Filters'),
                 style: const TextStyle(fontSize: 14)),
@@ -2899,16 +2957,19 @@ class _HomeState extends State<WalletHome> {
   int txLimit = txPageSize;
   String txLimitKey = '';
 
-  Future<void> transactionForm({String type = 'out', Data? existing}) async {
+  Future<void> transactionForm(
+      {String type = 'out', Data? existing, Data? copy}) async {
     if (w.accounts.where((a) => w.liquid(a) && a['arch'] != 1).isEmpty) {
       message(tr('أضف حسابًا أولًا', 'Add an account first'));
       await accountForm();
       return;
     }
-    type = existing?['type'] ?? type;
+    // [copy] only fills in a new entry, dated now.
+    final source = existing ?? copy;
+    type = source?['type'] ?? type;
     final opts = accountOptions(cashOnly: true);
     for (final key in ['acc', 'to']) {
-      final retained = existing?[key];
+      final retained = source?[key];
       if (retained != null && w.account(retained) != null)
         opts['$retained'] = aName(retained);
     }
@@ -2927,10 +2988,6 @@ class _HomeState extends State<WalletHome> {
     final sale = existing?['saleId'] == null
         ? null
         : w.goldSale('${existing!['saleId']}')?['sale'];
-    final cats = w
-        .list('cat')
-        .where((c) => c['t'] == (type == 'tr' ? 'out' : type))
-        .toList();
     final r = await form(
         tr(existing == null ? 'حركة جديدة' : 'تعديل الحركة',
             existing == null ? 'New transaction' : 'Edit transaction'),
@@ -2942,37 +2999,38 @@ class _HomeState extends State<WalletHome> {
           }),
           field('amt', 'المبلغ', 'Amount',
               number: true,
-              value: existing == null ? '' : n(existing['amt']) / 100),
+              value: source == null ? '' : n(source['amt']) / 100),
           field('acc', 'الحساب', 'Account',
               options: opts,
-              value: existing?['acc'] ??
+              value: source?['acc'] ??
                   VoiceEngine(w).defaultAccount(w.accounts
                       .where((a) => w.liquid(a) && a['arch'] != 1)
                       .toList())?['id']),
           field('to', 'حساب التحويل إليه', 'Transfer destination',
               options: {'': tr('لا يوجد', 'None'), ...opts},
-              value: existing?['to']),
+              value: source?['to']),
           field('amt2', 'مبلغ الاستلام عند التحويل (اختياري)',
               'Transfer received amount (optional)',
               number: true,
-              value: existing == null
+              value: source == null
                   ? ''
-                  : n(existing['amt2']) > 0
-                      ? n(existing['amt2']) / 100
+                  : n(source['amt2']) > 0
+                      ? n(source['amt2']) / 100
                       : ''),
           field('cat', 'التصنيف', 'Category',
               options: {
                 for (final c in w.list('cat')) '${c['n']}': catName(c['n'])
               },
-              value: existing?['cat'] ?? cats.firstOrNull?['n'] ?? ''),
+              // A new entry starts on the most used category (see the editor).
+              value: source?['cat'] ?? ''),
           field('date', 'التاريخ', 'Date',
               type: 'date', value: existing?['date'] ?? today),
           field('tm', 'الوقت HH:MM', 'Time HH:MM',
               value: existing?['tm'] ?? nowTime()),
-          field('note', 'ملاحظة', 'Note', value: existing?['note']),
+          field('note', 'ملاحظة', 'Note', value: source?['note']),
           field('incomeMonthOffset', 'احتساب الإيراد في التقارير',
               'Income reporting month',
-              value: '${existing?['incomeMonthOffset'] ?? 0}',
+              value: '${source?['incomeMonthOffset'] ?? 0}',
               options: {
                 '0': tr('الشهر الحالي', 'Current month'),
                 '1': tr('الشهر التالي', 'Following month')
@@ -3013,10 +3071,10 @@ class _HomeState extends State<WalletHome> {
                 }),
           field('fee', 'مصروفات بنكية إضافية', 'Additional bank fee',
               number: true,
-              value: existing == null
+              value: source == null
                   ? ''
                   : w.transactions
-                          .where((t) => t['feeFor'] == existing['id'])
+                          .where((t) => t['feeFor'] == source['id'])
                           .fold(0.0, (sum, t) => sum + n(t['amt'])) /
                       100)
         ],
@@ -3102,23 +3160,21 @@ class _HomeState extends State<WalletHome> {
       ]));
 
   Widget purposeTotal(String label, String amount) => Container(
+      key: ValueKey('purpose-$label'),
       padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
       decoration: BoxDecoration(
           color: ReferenceStyle.panel(context),
           borderRadius: BorderRadius.circular(10)),
-      child: Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            DisplayText(label,
-                style: TextStyle(
-                    fontSize: 11, color: ReferencePalette.of(context).muted)),
-            const SizedBox(width: 8),
-            const Spacer(),
-            ReferenceInlineMoney(amount,
-                style: const TextStyle(
-                    fontSize: 14, height: 1.6, fontWeight: FontWeight.w800))
-          ]));
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        DisplayText(label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: 11, color: ReferencePalette.of(context).muted)),
+        ReferenceMoneyText(amount,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 14, height: 1.6, fontWeight: FontWeight.w800))
+      ]));
 
   Widget dayLabel(String date, {FontWeight weight = FontWeight.w700}) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3200,8 +3256,12 @@ class _HomeState extends State<WalletHome> {
       message(tr('أدخل اسم الحساب', 'Enter account name'));
       return;
     }
+    var saved = false;
     try {
-      final v = amount(r['open']);
+      // Left empty: the account starts from zero.
+      final v = '${r['open']}'.trim().isEmpty
+          ? 0.0
+          : moneyRound(amount(r['open']), r['cur']);
       if (a != null) {
         final issue =
             accountEditIssue(w, a, {'cur': r['cur'], 'type': r['type']});
@@ -3218,7 +3278,7 @@ class _HomeState extends State<WalletHome> {
           return;
         }
       }
-      await change(() {
+      saved = await change(() {
         w.putAccount({
           ...?a,
           'id': a?['id'] ?? id(),
@@ -3243,20 +3303,22 @@ class _HomeState extends State<WalletHome> {
     } catch (e) {
       message('$e', error: true);
     }
-    if (a != null && mounted) {
+    // The account as it is now, not as it was before the edit.
+    final account = a == null ? null : w.account(a['id']);
+    if (account != null && saved && mounted) {
       await showModalBottomSheet(
           context: context,
           builder: (ctx) => SafeArea(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                 ListTile(
                     title: DisplayText(tr(
-                        a['arch'] == 1 ? 'إلغاء الأرشفة' : 'أرشفة الحساب',
-                        a['arch'] == 1 ? 'Unarchive' : 'Archive')),
+                        account['arch'] == 1 ? 'إلغاء الأرشفة' : 'أرشفة الحساب',
+                        account['arch'] == 1 ? 'Unarchive' : 'Archive')),
                     onTap: () {
                       Navigator.pop(ctx);
                       change(() {
-                        a['arch'] = a['arch'] == 1 ? 0 : 1;
-                        w.putAccount(a);
+                        account['arch'] = account['arch'] == 1 ? 0 : 1;
+                        w.putAccount(account);
                       });
                     }),
                 ListTile(
@@ -3266,14 +3328,14 @@ class _HomeState extends State<WalletHome> {
                     onTap: () async {
                       Navigator.pop(ctx);
                       if (w.transactions.any(
-                          (t) => t['acc'] == a['id'] || t['to'] == a['id'])) {
+                          (t) => t['acc'] == account['id'] || t['to'] == account['id'])) {
                         message(tr('الحساب مرتبط بحركات؛ استخدم الأرشفة',
                             'Account has transactions; archive it instead'));
                         return;
                       }
                       if (await confirm(
-                          tr('حذف الحساب؟', 'Delete account?'), a['name'])) {
-                        await change(() => w.deleteRecord('accs', a['id']));
+                          tr('حذف الحساب؟', 'Delete account?'), account['name'])) {
+                        await change(() => w.deleteRecord('accs', account['id']));
                         setState(() => detail = null);
                       }
                     })
@@ -3728,8 +3790,7 @@ class _HomeState extends State<WalletHome> {
               : saved
         }..remove('__delete');
         if ('${r['ic'] ?? ''}'.isEmpty) row.remove('ic');
-        w.commitGoals(
-            [...w.list('goals').where((x) => x['id'] != g?['id']), row]);
+        w.commitGoals(w.goalsWith(row));
       });
     },
         initial: g,
@@ -3965,7 +4026,8 @@ class _HomeState extends State<WalletHome> {
         };
       });
 
-  Widget reportHeading(String label) => Padding(
+  Widget reportHeading(String label) => Container(
+      alignment: AlignmentDirectional.centerStart,
       padding: const EdgeInsets.only(bottom: 10),
       child: DisplayText(label,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)));
@@ -4019,7 +4081,8 @@ class _HomeState extends State<WalletHome> {
       child: _debtTile(d, report: report));
   Widget _debtTile(Data d, {bool report = false}) => ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(d['dir'] == 'out' ? Icons.call_received : Icons.call_made,
+      leading: Icon(d['dir'] == 'out' ? Icons.south_west : Icons.north_east,
+          size: 22,
           color: d['dir'] == 'out'
               ? ReferencePalette.of(context).income
               : ReferencePalette.of(context).expense),
@@ -4028,7 +4091,10 @@ class _HomeState extends State<WalletHome> {
               fontSize: report ? 13 : 14,
               fontWeight: report ? FontWeight.w800 : FontWeight.w700)),
       subtitle: DisplayText(
-          '${d['dir'] == 'out' ? tr('لي عنده', 'Receivable') : tr('عليّ', 'Payable')} · ${d['due'] ?? ''}'),
+          [
+            d['dir'] == 'out' ? tr('لي عنده', 'Receivable') : tr('عليّ', 'Payable'),
+            if (validDate(d['due'])) showDate(d['due'])
+          ].join(' · ')),
       trailing: ReferenceMoneyText(fmt(w.debtLeftAt(d, today), d['cur']),
           style: TextStyle(
               fontSize: report ? 13 : 14,
@@ -4053,10 +4119,12 @@ class _HomeState extends State<WalletHome> {
               number: true, value: d == null ? '' : n(d['amt']) / 100),
           field('cur', 'العملة', 'Currency',
               value: d?['cur'] ?? w.base, options: currencyOptions()),
-          field('acc', 'الحساب', 'Account', options: {
-            '': tr('دون حركة مالية', 'No cash transaction'),
-            ...accountOptions(cashOnly: true)
-          }),
+          // Only a new one can also record the money moving.
+          if (d == null)
+            field('acc', 'الحساب', 'Account', options: {
+              '': tr('دون حركة مالية', 'No cash transaction'),
+              ...accountOptions(cashOnly: true)
+            }),
 
           field('due', 'تاريخ الاستحقاق', 'Due date',
               value: d?['due'] ?? '', type: 'date'),
@@ -4096,7 +4164,7 @@ class _HomeState extends State<WalletHome> {
                 }));
     if (r == null) return;
     try {
-      final amt = amount(r['amt']);
+      final amt = moneyRound(amount(r['amt']), r['cur']);
       if (amt <= 0 || r['who'] == '') {
         throw StateError(tr('راجع الاسم والمبلغ', 'Check name and amount'));
       }
@@ -4169,7 +4237,9 @@ class _HomeState extends State<WalletHome> {
             () => w.updateExternalPayment(d['id'], p['id'], null)));
     if (r != null) {
       await change(() => w.updateExternalPayment(
-          d['id'], p['id'], {...r, 'amt': amount(r['amt'])}));
+          d['id'],
+          p['id'],
+          {...r, 'amt': moneyRound(amount(r['amt']), d['cur'])}));
     }
   }
 
@@ -4194,11 +4264,12 @@ class _HomeState extends State<WalletHome> {
               number: true,
               value: existing == null ? '' : n(existing['amt']) / 100),
           field('acc', 'الحساب', 'Account',
-              options: accountOptions(cashOnly: true), value: existing?['acc']),
+              options: accountOptions(cashOnly: true, keep: [existing?['acc']]),
+              value: existing?['acc']),
           field('to', 'إلى حساب', 'To account',
               options: {
                 '': tr('لا يوجد', 'None'),
-                ...accountOptions(cashOnly: true)
+                ...accountOptions(cashOnly: true, keep: [existing?['to']])
               },
               value: existing?['to']),
           field('cat', 'التصنيف', 'Category',
@@ -4233,10 +4304,13 @@ class _HomeState extends State<WalletHome> {
                 () => w.deleteRecord('rec', existing['id'])));
     if (r == null) return;
     try {
-      final v = amount(r['amt']);
-      if (v <= 0) throw StateError('Invalid amount');
+      final v = moneyRound(amount(r['amt']), w.account(r['acc'])!['cur']);
+      if (v <= 0) {
+        throw StateError(tr('أدخل مبلغًا صحيحًا', 'Enter a valid amount'));
+      }
       if (r['type'] == 'tr' && (r['to'] == '' || r['to'] == r['acc'])) {
-        throw StateError('Invalid destination');
+        throw StateError(tr('اختر حسابًا آخر للتحويل إليه',
+            'Choose another account to transfer to'));
       }
       await change(() {
         w.upsert('rec', {
@@ -4249,7 +4323,9 @@ class _HomeState extends State<WalletHome> {
           'cur': w.account(r['acc'])!['cur'],
           'on': existing?['on'] ?? 1,
           'incomeMonthOffset': int.parse(r['incomeMonthOffset']),
-          'day': n(existing?['day']) > 0
+          // A new date moves the day of the month too; the same date keeps
+          // it (a rule for the 31st shows 28 February as its next date).
+          'day': n(existing?['day']) > 0 && r['next'] == existing?['next']
               ? existing!['day']
               : DateTime.parse(r['next']).day
         });
@@ -4322,7 +4398,7 @@ class _HomeState extends State<WalletHome> {
             {...a, 'name': r['name'], 'pcat': r['pcat'], 'pn': r['note']}));
         return;
       }
-      final value = amount(r['amt']),
+      final value = moneyRound(amount(r['amt']), r['cur']),
           cur = r['cur'],
           source = pre ? w.account(r['source']) : null;
       if (value <= 0 ||
@@ -4395,7 +4471,7 @@ class _HomeState extends State<WalletHome> {
         });
     if (r == null) return;
     try {
-      final v = amount(r['amt']);
+      final v = moneyRound(amount(r['amt']), a['cur']);
       final source = w.account(r['acc'])!;
       final from = w.convert(v, a['cur'], source['cur']);
       await change(() => w.putTx({
@@ -4433,7 +4509,7 @@ class _HomeState extends State<WalletHome> {
         });
     if (r == null) return;
     try {
-      final v = amount(r['amt']);
+      final v = moneyRound(amount(r['amt']), a['cur']);
       if (a['type'] == 'pre' && v > w.balance(a, r['date'])) {
         throw StateError(tr('المبلغ يتجاوز رصيد المصروف المقدم',
             'Amount exceeds prepaid balance'));
@@ -4473,7 +4549,9 @@ class _HomeState extends State<WalletHome> {
     if (r == null) return;
     await change(() => w.createPlan(
         a['id'],
-        reschedule ? max(0, w.balance(a)) : amount(r['total']),
+        reschedule
+            ? max(0, w.balance(a))
+            : moneyRound(amount(r['total']), a['cur']),
         n(r['months']).toInt(),
         r['start'],
         reschedule: reschedule));
@@ -4486,7 +4564,7 @@ class _HomeState extends State<WalletHome> {
         tr('مطابقة الرصيد', 'Reconcile balance'),
         [
           field('acc', 'الحساب', 'Account',
-              options: accountOptions(cashOnly: true),
+              options: accountOptions(cashOnly: true, keep: [record?['acc']]),
               value: record?['acc'] ?? a['id']),
           field('actual', 'الرصيد الفعلي', 'Actual balance',
               number: true,
@@ -4531,18 +4609,14 @@ class _HomeState extends State<WalletHome> {
         onDelete: t == null
             ? null
             : () async {
-                final ok = await deleteEntry(tr('حذف المهمة؟', 'Delete task?'),
+                return deleteEntry(tr('حذف المهمة؟', 'Delete task?'),
                     '${t['t']}', () => w.deleteRecord('tasks', t['id']));
-                if (ok && !widget.app.widget.testMode) {
-                  try {
-                    await Reminders.sync(w);
-                  } catch (e) {
-                    message('$e', error: true);
-                  }
-                }
-                return ok;
               });
-    if (r == null || r['t'] == '') return;
+    if (r == null) return;
+    if (r['t'] == '') {
+      message(tr('اكتب عنوان المهمة', 'Enter a task title'), error: true);
+      return;
+    }
     if ('${r['due']}'.isEmpty ||
         !RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch('${r['tm']}'))
       r['tm'] = '';
@@ -4556,11 +4630,6 @@ class _HomeState extends State<WalletHome> {
           'd': t?['d'] ?? 0,
           'ts': DateTime.now().millisecondsSinceEpoch
         }));
-    try {
-      if (!widget.app.widget.testMode) await Reminders.sync(w);
-    } catch (e) {
-      message('$e', error: true);
-    }
     if (saved && again && mounted) await taskForm();
   }
 
@@ -4631,7 +4700,13 @@ class _HomeState extends State<WalletHome> {
                 tr('ستبقى الحركات السابقة محفوظة.',
                     'Past transactions remain.'),
                 () => w.removeCategory(c)));
-    if (r == null || r['n'] == '') return null;
+    if (r == null) return null;
+    // One name is enough: the English one stands in for the Arabic.
+    if (r['n'] == '') r['n'] = r['en'];
+    if (r['n'] == '') {
+      message(tr('اكتب اسم التصنيف', 'Enter a category name'), error: true);
+      return null;
+    }
     final saved = await change(() => w.saveCategory(r, c));
     return saved ? '${r['n']}' : null;
   }
@@ -4695,7 +4770,7 @@ class _HomeState extends State<WalletHome> {
                 leading: DisplayText(a['ic'],
                     style: const TextStyle(
                         fontSize: 22, fontWeight: FontWeight.w400)),
-                title: DisplayText(a['x'],
+                title: DisplayText(readableAlert('${a['x']}'),
                     style:
                         TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400)),
                 onTap: () async {
@@ -4708,6 +4783,10 @@ class _HomeState extends State<WalletHome> {
                   }
                   if (a['sp'] == 'notes') {
                     openDynamic(tr('المهام', 'Tasks'), tasksPage);
+                    return;
+                  }
+                  if (a['sp'] == 'zakat') {
+                    openZakat();
                     return;
                   }
                   if (a['sp'] == 'debt' || a['sp'] == 'pe') {
@@ -4758,12 +4837,13 @@ class _HomeState extends State<WalletHome> {
 
   List<Widget> voiceSettings() => referenceVoice();
 
-  Future<void> manualRate() async {
+  Future<void> manualRate([String? code]) async {
+    final current = code == null ? null : w.availableRate(code);
     final r = await form(tr('تعديل الأسعار يدويًا', 'Set manual prices'), [
       field('cur', 'العملة', 'Currency',
-          value: w.base, options: currencyOptions()),
+          value: code ?? w.base, options: currencyOptions()),
       field('rate', 'عدد وحدات العملة لكل دولار', 'Currency units per USD',
-          number: true),
+          number: true, value: current ?? ''),
       field('gold', 'سعر جرام الذهب عيار 24 بالدولار (اختياري)',
           'USD per 24K gram (optional)',
           number: true)
@@ -4877,12 +4957,10 @@ class _HomeState extends State<WalletHome> {
           '${tr('حسابات', 'Accounts')}: ${next.accounts.length}\n${tr('حركات', 'Transactions')}: ${next.transactions.length}\n${tr('سيتم استبدال بيانات نسخة Flutter الحالية.', 'This replaces the current Flutter wallet.')}')) {
         return;
       }
+      // This phone is already set up, and its backup folder is its own.
+      next.s['setup'] = 1;
+      if (autoBackupEnabled(w)) next.s['abk'] = autoBackupSettings(w);
       await change(() => widget.app.wallet = next);
-      try {
-        await Reminders.sync(next);
-      } catch (e) {
-        logQuiet('reminders', e);
-      }
     } catch (e) {
       message('${tr('تعذر الاستيراد', 'Import failed')}: $e', error: true);
     }

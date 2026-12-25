@@ -33,13 +33,45 @@ String addMonths(String d, int count) {
       min(x.day, DateTime(first.year, first.month + 1, 0).day)));
 }
 
+/// [date] moved by [days] calendar days. Plain calendar arithmetic: a day of
+/// 23 or 25 hours (summer time) neither skips nor repeats a date.
+String shiftDate(String date, int days) {
+  final d = DateTime.parse(date);
+  return dateKey(DateTime.utc(d.year, d.month, d.day + days));
+}
+
+/// Calendar days from [a] to [b] (0 for the same day).
+int daysBetween(String a, String b) {
+  final x = DateTime.parse(a), y = DateTime.parse(b);
+  return DateTime.utc(y.year, y.month, y.day)
+      .difference(DateTime.utc(x.year, x.month, x.day))
+      .inDays;
+}
+
 bool validDate(dynamic d) {
-  if (d is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(d)) return false;
-  try {
-    return dateKey(DateTime.parse(d)) == d;
-  } catch (_) {
-    return false;
+  // Checked digit by digit: this runs several times per transaction each
+  // time the wallet is opened or saved.
+  if (d is! String || d.length != 10) return false;
+  int number(int from, int to) {
+    var value = 0;
+    for (var i = from; i < to; i++) {
+      final c = d.codeUnitAt(i) - 48;
+      if (c < 0 || c > 9) return -1;
+      value = value * 10 + c;
+    }
+    return value;
   }
+
+  if (d.codeUnitAt(4) != 45 || d.codeUnitAt(7) != 45) return false;
+  final y = number(0, 4), m = number(5, 7), day = number(8, 10);
+  if (y < 0 || m < 1 || m > 12 || day < 1) return false;
+  if (day <= 28) return true;
+  return day <=
+      (m == 2
+          ? (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) ? 29 : 28)
+          : const [4, 6, 9, 11].contains(m)
+              ? 30
+              : 31);
 }
 
 String asciiDigits(String s) => s.replaceAllMapped(RegExp('[٠-٩۰-۹]'), (m) {
@@ -137,9 +169,10 @@ void migrateLegacyFinancialState(Data state) {
     return moneyRound(number, currency);
   }
 
+  final now = today, clock = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
   final balances = {for (final a in accounts) a['id']: n(a['open'])};
   for (final t in transactions) {
-    if ('${t['date']}'.compareTo(today) > 0) continue;
+    if ('${t['date']}'.compareTo(now) > 0) continue;
     if (balances.containsKey(t['acc']))
       balances[t['acc']] =
           balances[t['acc']]! + (t['type'] == 'in' ? n(t['av']) : -n(t['av']));
@@ -163,7 +196,7 @@ void migrateLegacyFinancialState(Data state) {
     if (t['type'] == 'tr')
       t['amt2'] = rounded(t['amt2'], n(t['amt']),
           '${accounts.where((a) => a['id'] == t['to']).firstOrNull?['cur'] ?? c}');
-    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch('${t['tm'] ?? ''}'))
+    if (!clock.hasMatch('${t['tm'] ?? ''}'))
       t['tm'] = '';
   }
   final gold = Map<String, dynamic>.from(state['gold'] ?? {'c': 'USD', 'p': 0});
@@ -346,6 +379,9 @@ class Wallet {
   /// fingerprint of the whole data content, so any change at all, even one
   /// made in place without saving, starts a fresh cache.
   String get _stamp => '$revision|$today|${identityHashCode(s)}|${contentHash(s)}';
+
+  /// The same fingerprint, for results kept outside [readScope].
+  String get stamp => _stamp;
 
   int _reuses = 0;
 
@@ -758,6 +794,8 @@ class Wallet {
   }
 
   int stampTransactions() {
+    // Nearly always nothing to do: every saved transaction has its rates.
+    if (txView.every((t) => t['x'] != null)) return 0;
     var count = 0;
     final list = transactions,
         usdRates = Map<String, dynamic>.from(s['rates'] ?? {})..['USD'] = 1;
@@ -1093,7 +1131,7 @@ class Wallet {
     incoming = moneyRound(incoming, base);
     outgoing = moneyRound(outgoing, base);
     final startDate = validDate(from)
-        ? dateKey(DateTime.parse(from).subtract(const Duration(days: 1)))
+        ? shiftDate(from, -1)
         : '0000-00-00';
     for (final row in selected) {
       final a = Map<String, dynamic>.from(row['a']);
@@ -1158,11 +1196,10 @@ class Wallet {
       if (t['debtId'] != d['id'] ||
           t['debtAction'] != 'payment' ||
           '${t['date']}'.compareTo(date) <= 0) continue;
-      try {
-        paid -= convert(n(t['amt']), t['cur'], d['cur']);
-      } catch (_) {
-        return max(0, n(d['amt']) - paid);
-      }
+      // What the payment settled then, not its value at today's rates.
+      final value = debtValue(t, d);
+      if (value == null) return max(0, n(d['amt']) - paid);
+      paid -= value;
     }
     var left = max(0.0, moneyRound(n(d['amt']) - max(0.0, paid), d['cur']));
     for (final p in rows(d['payments'])) {
@@ -1278,7 +1315,7 @@ class Wallet {
       if (!n(a['open']).isFinite) throw StateError('رصيد غير صحيح');
     }
     final tids = <String>{};
-    for (final t in transactions) {
+    for (final t in txView) {
       if (!tids.add('${t['id']}')) throw StateError('حركة مكررة');
       if (!ids.contains('${t['acc']}')) {
         throw StateError('حساب الحركة غير موجود');
@@ -1312,9 +1349,9 @@ class Wallet {
           'ملف النسخة الاحتياطية لا يحتوي الحسابات والحركات');
     }
     final s = {...fresh(), ...Map<String, dynamic>.from(o)};
+    // The transactions are copied by [migrateLegacyFinancialState] below.
     for (final key in [
       'accs',
-      'tx',
       'bud',
       'goals',
       'debts',
@@ -1380,7 +1417,8 @@ class Wallet {
     h.add({'date': d, 'amount': v, if (full) 'full': 1});
     h.sort((a, b) => '${a['date']}'.compareTo('${b['date']}'));
     a['savingsHistory'] = h;
-    a['savingsReserve'] = v;
+    // The latest entry is the current one, also when an older day is set.
+    a['savingsReserve'] = h.last['amount'];
     putAccount(a);
   }
 
@@ -1511,17 +1549,10 @@ class Wallet {
         }
       }
     }
+    // Money moved to gold is only valid with the piece it bought.
     if (t['lot'] != null) {
-      for (final a in accounts) {
-        final lots = rows(a['lots']);
-        if (lots
-            .any((l) => l['id'] == t['lot'] && rows(l['sales']).isNotEmpty)) {
-          throw StateError(
-              'تعذر فصل شراء ذهب مرتبط بمبيعات / Purchase has linked sales');
-        }
-        a['lots'] = lots.where((l) => l['id'] != t['lot']).toList();
-        putAccount(a);
-      }
+      throw StateError(
+          'لا يمكن فصل حركة شراء الذهب عن القطعة؛ عدّلها أو احذفها / A gold purchase cannot be unlinked from its piece; edit or delete it');
     }
     if (t['debtId'] != null) {
       final debts = this.list('debts');
@@ -1529,7 +1560,8 @@ class Wallet {
         d['txIds'] =
             (d['txIds'] as List? ?? []).where((x) => x != tid).toList();
         if (t['debtAction'] == 'payment') {
-          d['paid'] = max(0, n(d['paid']) - n(t['debtValue']));
+          d['paid'] =
+              moneyRound(max(0, n(d['paid']) - n(debtValue(t, d))), d['cur']);
         }
       }
       s['debts'] = debts;
@@ -1544,6 +1576,7 @@ class Wallet {
       'saleId',
       'lot',
       'peId',
+      'feeFor',
       'rid'
     ]) {
       t.remove(key);
@@ -2368,6 +2401,18 @@ class Wallet {
     return true;
   }
 
+  /// Whether [processRecurring] or [processPlans] may have something to post
+  /// or to note today. When not, neither changes anything.
+  bool get mayHaveDueWork =>
+      list('rec').any((r) =>
+          (r['on'] == 1 || r['on'] == true) &&
+          validDate(r['next']) &&
+          '${r['next']}'.compareTo(today) <= 0) ||
+      accounts.any((a) =>
+          a['type'] == 'pre' &&
+          a['arch'] != 1 &&
+          rows(a['amortPlans']).any((p) => p['on'] == 1 || p['on'] == true));
+
   int processPlans() {
     var count = 0;
     for (final a
@@ -2501,9 +2546,9 @@ class Wallet {
           added++;
           final d = DateTime.parse(date);
           r['next'] = r['per'] == 'd'
-              ? dateKey(d.add(const Duration(days: 1)))
+              ? shiftDate(date, 1)
               : r['per'] == 'w'
-                  ? dateKey(d.add(const Duration(days: 7)))
+                  ? shiftDate(date, 7)
                   : addMonthsWithDay(date, r['per'] == 'm' ? 1 : 12,
                       n(r['day']).toInt() > 0 ? n(r['day']).toInt() : d.day);
         }
@@ -2880,7 +2925,14 @@ class Wallet {
     final next = {...goal, 'saved': v, 'allocationMode': 'manual'}
       ..remove('allocationShare')
       ..remove('allocationSource');
-    commitGoals([...list('goals').where((g) => g['id'] != goal['id']), next]);
+    commitGoals(goalsWith(next));
+  }
+
+  /// The goals with [goal] in its own place (or added at the end).
+  List<Data> goalsWith(Data goal) {
+    final all = list('goals'), i = all.indexWhere((g) => g['id'] == goal['id']);
+    i < 0 ? all.add(goal) : all[i] = goal;
+    return all;
   }
 
   void upsert(String key, Data value) {
@@ -2919,7 +2971,9 @@ class Wallet {
     s['rcn'] = list('rcn').where((r) => r['acc'] != aid).toList();
     deleteRecord('accs', aid);
   }
+
   void newDebt(Data d, String? aid) {
+    d['amt'] = moneyRound(n(d['amt']), d['cur']);
     d['paid'] = 0;
     d['txIds'] = <String>[];
     if (aid != null && aid.isNotEmpty) {
@@ -2947,7 +3001,9 @@ class Wallet {
   }
 
   void repay(Data d, double v, String aid, String date) {
-    if (v <= 0 || v > n(d['amt']) - n(d['paid'])) {
+    v = moneyRound(v, d['cur']);
+    // Rounded: 415.62 - 233.19 is not exactly 182.43 in binary.
+    if (v <= 0 || v > moneyRound(n(d['amt']) - n(d['paid']), d['cur'])) {
       throw StateError('المبلغ يتجاوز المتبقي');
     }
     final a = account(aid)!;
@@ -2968,7 +3024,7 @@ class Wallet {
       'debtValue': v
     };
     putTx(t);
-    d['paid'] = n(d['paid']) + v;
+    d['paid'] = moneyRound(n(d['paid']) + v, d['cur']);
     d['txIds'] = [...?d['txIds'], t['id']];
     upsert('debts', d);
   }

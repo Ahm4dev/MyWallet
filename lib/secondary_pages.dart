@@ -57,7 +57,8 @@ extension ReferenceSecondaryPages on _HomeState {
               child: DropdownButton<T>(
                   isDense: false,
                   isExpanded: true,
-                  value: value,
+                  // A value from an older file may not be offered any more.
+                  value: options.containsKey(value) ? value : null,
                   style: TextStyle(
                       fontFamily: 'Cairo', fontSize: 14, color: sc.text),
                   items: options.entries
@@ -96,7 +97,7 @@ extension ReferenceSecondaryPages on _HomeState {
               backgroundColor: sc.color('s3'))));
   Widget statRow(List<List<dynamic>> items) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(children: [
+      child: EqualRow(children: [
         for (var i = 0; i < items.length; i++) ...[
           if (i > 0) const SizedBox(width: 8),
           Expanded(
@@ -794,7 +795,9 @@ extension ReferenceSecondaryPages on _HomeState {
                           : null,
                       borderRadius: BorderRadius.circular(10)),
                   child: moreRow(x[1], x[en ? 3 : 2], x[en ? 5 : 4],
-                      () => change(() => w.s['hbar'] = x[0], undo: false)))
+                      () => change(() => w.s['hbar'] = x[0], undo: false),
+                      divider: x[0] != 'off',
+                      selected: (w.s['hbar'] ?? 'inc') == x[0]))
           ]),
       ReferenceSection(
           descriptionWeight: FontWeight.w400,
@@ -828,6 +831,7 @@ extension ReferenceSecondaryPages on _HomeState {
                             }[list[i]['k']] ??
                             '${list[i]['k']}',
                         key: ValueKey(list[i]['k']),
+                        border: i < list.length - 1,
                         control: Row(mainAxisSize: MainAxisSize.min, children: [
                           ReorderableDragStartListener(
                               index: i,
@@ -934,7 +938,8 @@ extension ReferenceSecondaryPages on _HomeState {
                                       fontWeight: FontWeight.w600,
                                       color: sc.muted))
                             ])),
-                        const Icon(Icons.chevron_left, size: 18)
+                        Icon(en ? Icons.chevron_right : Icons.chevron_left,
+                            size: 18)
                       ]))),
               const SizedBox(height: 6),
               subtleHint(tr('تُعرض بها كل الإجماليات وأسعار الذهب والعملات.',
@@ -973,7 +978,12 @@ extension ReferenceSecondaryPages on _HomeState {
                                     style: const TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w700)),
-                                DisplayText('—',
+                                DisplayText(
+                                    priceNumber(
+                                        known(() =>
+                                            w.rate(w.base) /
+                                            w.rate(marketCurrencies()[i])),
+                                        digits: 3),
                                     style: TextStyle(
                                         fontSize: 11, color: sc.muted))
                               ]))))
@@ -1043,7 +1053,7 @@ extension ReferenceSecondaryPages on _HomeState {
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       if (code != 'USD')
                         IconButton(
-                            onPressed: manualRate,
+                            onPressed: () => manualRate(code),
                             icon: const ReferenceIcon('edit', size: 16)),
                       IconButton(
                           icon: Icon(Icons.delete_outline,
@@ -1053,7 +1063,8 @@ extension ReferenceSecondaryPages on _HomeState {
                                 w.accounts.any((a) => a['cur'] == code) ||
                                 w.txView.any((t) => t['cur'] == code) ||
                                 w.list('bud').any((b) => b['cur'] == code) ||
-                                w.list('goals').any((g) => g['cur'] == code)) {
+                                w.list('debts').any((d) => d['cur'] == code) ||
+        w.list('goals').any((g) => g['cur'] == code)) {
                               message(tr('العملة مستخدمة ولا يمكن إزالتها',
                                   'Currency is in use'));
                               return;
@@ -1072,16 +1083,22 @@ extension ReferenceSecondaryPages on _HomeState {
             description: tr(
                 'تُطبق تلقائيًا في موعدها (راتب، إيجار، اشتراكات...)',
                 'Applied automatically when due (salary, rent, subscriptions...)'),
-            action: sb(tr('+ إضافة', '+ Add'), () => recurringForm(),
-                primary: true),
+            // The empty page has its own add button.
+            action: w.list('rec').isEmpty
+                ? null
+                : sb(tr('+ إضافة', '+ Add'), () => recurringForm(),
+                    primary: true),
             children: [
               for (final r in w.list('rec'))
                 ReferenceDetailRow(
-                    icon: symbolTile(catIcon('${r['cat']}', '${r['type']}'),
+                    icon: symbolTile(
+                        r['type'] == 'tr'
+                            ? '⇄'
+                            : catIcon('${r['cat']}', '${r['type']}'),
                         background:
                             r['type'] == 'in' ? sc.incomeSoft : sc.expenseSoft),
                     title:
-                        '${catName('${r['cat']}')} · ${fmt(n(r['amt']), r['cur'])}',
+                        '${r['type'] == 'tr' ? typeName('tr') : catName('${r['cat']}')} · ${fmt(n(r['amt']), r['cur'])}',
                     onTap: () => recurringForm(r),
                     details: [
                       hint('${{
@@ -1089,7 +1106,7 @@ extension ReferenceSecondaryPages on _HomeState {
                         'w': tr('أسبوعيًا', 'Weekly'),
                         'm': tr('شهريًا', 'Monthly'),
                         'y': tr('سنويًا', 'Yearly')
-                      }[r['per']]} · ${tr('القادمة', 'Next')}: ${r['next']} · ${aName(r['acc'])}'),
+                      }[r['per']]} · ${tr('القادمة', 'Next')}: ${r['next']} · ${isolateText(aName(r['acc']))}${r['type'] == 'tr' ? ' ${tr('إلى', 'to')} ${isolateText(aName(r['to']))}' : ''}'),
                       if (r['issue'] != null)
                         hint('⚠ ${r['issue']}', color: sc.expense),
                       Row(children: [
@@ -1154,11 +1171,13 @@ extension ReferenceSecondaryPages on _HomeState {
       ]),
       ReferenceSection(
           title: tr('🤝 الحقوق والالتزامات', '🤝 Receivables & payables'),
-          action: sb(tr('+ إضافة', '+ Add'), () => debtForm(), primary: true),
+          action: open.isEmpty
+              ? null
+              : sb(tr('+ إضافة', '+ Add'), () => debtForm(), primary: true),
           children: [
             for (final d in open)
               ReferenceDetailRow(
-                  icon: symbolTile(d['dir'] == 'out' ? '↗' : '↙',
+                  icon: symbolTile(d['dir'] == 'out' ? '↙' : '↗',
                       color: d['dir'] == 'out' ? sc.income : sc.expense,
                       background:
                           d['dir'] == 'out' ? sc.incomeSoft : sc.expenseSoft),
@@ -1285,8 +1304,9 @@ extension ReferenceSecondaryPages on _HomeState {
                     title: '${a['name']}',
                     onTap: () => openAccount(a),
                     details: [
-                      hint(
-                          '${catIcon('${a['pcat']}', 'out')} ${a['pcat'] ?? '—'} · ${symbol(a['cur'])}'),
+                      if (a['pcat'] != null)
+                        hint(
+                            '${catIcon('${a['pcat']}', 'out')} ${catName('${a['pcat']}')} · ${symbol(a['cur'])}'),
                       slimBar(referenceExpenseProgress(a)),
                       hint(
                           '${tr('المتبقي', 'Remaining')}: ${fmt(w.balance(a).abs(), a['cur'])}')
@@ -1371,16 +1391,7 @@ extension ReferenceSecondaryPages on _HomeState {
     ];
   }
 
-  List<Widget> referencePlans(Data a) => [
-        for (final p in rows(a['amortPlans']))
-          ReferenceSection(
-              title:
-                  '${tr('جدول استهلاك المقدم', 'Prepaid amortization')} · ${a['name']}',
-              action: sb(
-                  tr('إدارة', 'Manage'),
-                  () => openDynamic(
-                      tr('جدول الاستهلاك', 'Amortization plan'),
-                      () => [
+  List<Widget> planPage(Data a, Data p) => [
                             ReferenceSection(children: [
                               sb(
                                   p['on'] == 1
@@ -1404,31 +1415,63 @@ extension ReferenceSecondaryPages on _HomeState {
                                   if (tx != null) transactionForm(existing: tx);
                                 })
                             ])
-                          ]),
+                          ];
+
+  List<Widget> referencePlans(Data a) => [
+        for (final p in rows(w.account(a['id'])?['amortPlans']))
+          ReferenceSection(
+              title:
+                  '${tr('جدول استهلاك المقدم', 'Prepaid amortization')} · ${a['name']}',
+              action: sb(
+                  tr('إدارة', 'Manage'),
+                  () => openDynamic(
+                      tr('جدول الاستهلاك', 'Amortization plan'),
+                      () {
+                        final fresh = w.account(a['id']) ?? a,
+                            plan = rows(fresh['amortPlans'])
+                                .where((x) => x['id'] == p['id'])
+                                .firstOrNull;
+                        return plan == null
+                            ? [
+                                empty('لا يوجد هذا الجدول', 'Plan not found')
+                              ]
+                            : planPage(fresh, plan);
+                      }),
                   small: true,
                   textSize: 14),
               children: [
                 hint(
                     '${p['on'] == 1 ? tr('نشط', 'Active') : tr('متوقف', 'Paused')} · ${p['months']} ${tr('شهر', 'months')} · ${tr('متبقٍ', 'Remaining')}: ${fmt(w.planRemaining(p, a), a['cur'])}${p['issue'] == null ? '' : ' · ⚠ ${p['issue']}'}')
               ]),
-        sb(tr('تعديل الحركات والأقساط', 'Edit transactions and installments'),
-            () => amortForm(a))
+        // An active plan is changed from its own Manage page.
+        if (!rows(w.account(a['id'])?['amortPlans'])
+            .any((p) => p['on'] == 1 || p['on'] == true))
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: sb(
+                tr('+ جدول استهلاك شهري', '+ Monthly recognition plan'),
+                () => amortForm(a)))
       ];
   /// One way to open any account from anywhere: cash and bank accounts open
   /// their statement, prepaid/accrued accounts open their own page with every
   /// transaction.
   Future<void> openAccount(Data a) async {
     if (a['type'] == 'pre' || a['type'] == 'acr') {
-      await openDynamic(
-          '${a['name']}',
-          () => [
+      final opened = a;
+      await openDynamic('${opened['name']}', () {
+        final a = w.account(opened['id']);
+        if (a == null) {
+          return [empty('لا يوجد هذا الحساب', 'Account not found')];
+        }
+        return [
                 ReferenceSection(children: [
                   kv(tr('الرصيد', 'Balance'), fmt(w.balance(a), a['cur'])),
                   sb(tr('تعديل الحساب', 'Edit account'), () => accountForm(a))
                 ]),
                 if (a['type'] == 'pre') ...referencePlans(a),
                 ...referenceAccountMovements(a)
-              ]);
+              ];
+      });
       return;
     }
     if (a['type'] == 'gold') {
@@ -1494,7 +1537,7 @@ extension ReferenceSecondaryPages on _HomeState {
                       existing: Map<String, dynamic>.from(e['t'])),
                   details: [
                     hint(
-                        '${(e['t'] as Map)['date']}${'${(e['t'] as Map)['note'] ?? ''}'.isEmpty ? '' : ' · ${(e['t'] as Map)['note']}'}${'${(e['t'] as Map)['date']}'.compareTo(today) > 0 ? ' · ${tr('قادمة', 'Upcoming')}' : ''}')
+                        '${(e['t'] as Map)['date']}${'${(e['t'] as Map)['note'] ?? ''}'.isEmpty ? '' : ' · ${isolateText('${(e['t'] as Map)['note']}')}'}${'${(e['t'] as Map)['date']}'.compareTo(today) > 0 ? ' · ${tr('قادمة', 'Upcoming')}' : ''}')
                   ],
                   trailing: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -1590,9 +1633,9 @@ extension ReferenceSecondaryPages on _HomeState {
           details: [
             hint([
               '${e['date']}',
-              if (t != null) aName(t['acc']),
+              if (t != null) isolateText(aName(t['acc'])),
               if (t != null && t['cur'] != cur) fmt(n(t['amt']), '${t['cur']}'),
-              if (note.isNotEmpty) note,
+              if (note.isNotEmpty) isolateText(note),
               if ('${e['date']}'.compareTo(today) > 0) tr('قادمة', 'Upcoming')
             ].join(' · '))
           ],
@@ -1624,7 +1667,8 @@ extension ReferenceSecondaryPages on _HomeState {
       ]),
       ReferenceSection(children: [
         if ('${d['due'] ?? ''}'.isNotEmpty)
-          kv(tr('تاريخ الاستحقاق', 'Due date'), '${d['due']}'),
+          kv(tr('تاريخ الاستحقاق', 'Due date'),
+              validDate(d['due']) ? showDate(d['due']) : '${d['due']}'),
         if ('${d['note'] ?? ''}'.isNotEmpty) kv(tr('ملاحظة', 'Note'), '${d['note']}'),
         Row(children: [
           Expanded(
@@ -1774,7 +1818,8 @@ extension ReferenceSecondaryPages on _HomeState {
                       tr('مطابقة', 'Reconcile'), () => reconcileForm(a),
                       primary: true))
           ]),
-      ReferenceSection(
+      if (records.isNotEmpty)
+        ReferenceSection(
           title: tr('🧾 سجل تسويات الأرصدة', '🧾 Reconciliation history'),
           children: [
             for (final r in records)
@@ -1804,9 +1849,7 @@ extension ReferenceSecondaryPages on _HomeState {
                               'Later counts will be recalculated.')))
                         await change(() => w.deleteReconciliation(r['id']));
                     }, small: true, textSize: 14)
-                  ])),
-            if (records.isEmpty)
-              empty('لا توجد تسويات بعد', 'No reconciliations yet')
+                  ]))
           ])
     ];
   }
@@ -1817,11 +1860,6 @@ extension ReferenceSecondaryPages on _HomeState {
       task['dts'] = done ? walletClock().millisecondsSinceEpoch : 0;
       w.upsert('tasks', task);
     });
-    try {
-      await Reminders.sync(w);
-    } catch (e) {
-      message('$e');
-    }
   }
 
   Widget referenceTaskTile(Data task) => KeyedSubtree(
@@ -1849,7 +1887,7 @@ extension ReferenceSecondaryPages on _HomeState {
                         color: n(task['d']) == 1 ? sc.income : sc.borderStrong,
                         width: 2)),
                 child: n(task['d']) == 1
-                    ? const Icon(Icons.check, size: 18, color: Colors.white)
+                    ? Icon(Icons.check, size: 18, color: sc.onPrimary)
                     : null))),
         const SizedBox(width: 2),
         Expanded(
@@ -1919,7 +1957,8 @@ extension ReferenceSecondaryPages on _HomeState {
             if (taskFilter == 'all') [tr('✅ منجزة', '✅ Completed'), done]
           ];
     return [
-      ReferenceSection(children: [
+      // The empty page has its own add button.
+      if (tasks.isNotEmpty) ReferenceSection(children: [
         sb(tr('+ مهمة جديدة', '+ New task'), () => taskForm(), primary: true)
       ]),
       if (tasks.isNotEmpty) ...[
@@ -2009,7 +2048,7 @@ extension ReferenceSecondaryPages on _HomeState {
         return p != 0 ? p : n(b['upd']).compareTo(n(a['upd']));
       });
     return [
-      ReferenceSection(children: [
+      if (list.isNotEmpty) ReferenceSection(children: [
         sb(tr('+ ملاحظة جديدة', '+ New note'), () => noteForm(), primary: true)
       ]),
       if (list.length > 3)
@@ -2017,14 +2056,17 @@ extension ReferenceSecondaryPages on _HomeState {
             padding: const EdgeInsets.only(bottom: 12),
             child: GestureDetector(
                 onHorizontalDragUpdate: (_) {},
-                child: TextField(
+                child: TextFormField(
+                    initialValue: noteSearch,
                     decoration: InputDecoration(
                         hintText: tr('بحث في الملاحظات', 'Search notes'),
                         prefixIcon: const Icon(Icons.search)),
                     onChanged: (v) =>
                         refreshView(() => noteSearch = v.toLowerCase())))),
       for (final note in list.where((nt) =>
-          '${nt['title']} ${nt['body']}'.toLowerCase().contains(noteSearch)))
+          list.length <= 3 ||
+          searchText('${nt['title']} ${nt['body']}')
+              .contains(searchText(noteSearch))))
         InkWell(
             onTap: () => noteForm(note),
             child: Container(
@@ -2093,8 +2135,8 @@ extension ReferenceSecondaryPages on _HomeState {
                     refreshView(() => categoryType = i == 0 ? 'out' : 'in')),
             const SizedBox(height: 10),
             hint(tr(
-                '☰ اسحب لإعادة ترتيب التصنيفات؛ يُستخدم الترتيب نفسه عند إضافة حركة.',
-                '☰ Drag to reorder categories. The same order is used when adding a transaction.')),
+                '☰ اسحب لإعادة ترتيب التصنيفات؛ عند إضافة حركة يظهر الأكثر استخدامًا أولًا ثم بهذا الترتيب.',
+                '☰ Drag to reorder categories. A new transaction lists the most used first, then this order.')),
             const SizedBox(height: 8),
             ReorderableListView.builder(
                 shrinkWrap: true,
@@ -2174,6 +2216,7 @@ extension ReferenceSecondaryPages on _HomeState {
   Widget referenceReportRow(String label, dynamic value,
           {Color? color,
           double? labelSize,
+          bool last = false,
           FontWeight valueWeight = FontWeight.w800}) =>
       Builder(builder: (c) {
         final hero = ReferenceHeroScope.contains(c),
@@ -2182,7 +2225,7 @@ extension ReferenceSecondaryPages on _HomeState {
             constraints: BoxConstraints(minHeight: hero ? 30 : 48),
             padding:
                 EdgeInsets.symmetric(vertical: hero ? 4 : 12, horizontal: 2),
-            decoration: hero
+            decoration: hero || last
                 ? null
                 : BoxDecoration(
                     border: Border(bottom: BorderSide(color: colors.border))),

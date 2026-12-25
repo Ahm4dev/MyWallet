@@ -150,7 +150,7 @@ extension _GoalsGoldPageSections on _HomeState {
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         sectionTitle(tr('🎯 أهداف الادخار', '🎯 Savings goals'),
-            action: tr('+ هدف', '+ Goal'),
+            action: list.isEmpty ? null : tr('+ هدف', '+ Goal'),
             actionSize: 14,
             onPressed: () => goalForm()),
         for (final g in list)
@@ -384,12 +384,13 @@ extension _GoalsGoldPageSections on _HomeState {
         ]));
     return [
       sectionTitle(tr('🥇 الذهب', '🥇 Gold'),
-          action: tr('+ إضافة', '+ Add'), onPressed: goldBuyForm),
+          action: lots.isEmpty ? null : tr('+ إضافة', '+ Add'),
+          onPressed: goldBuyForm),
       if (price <= 0)
         ReferenceButton(
-            onPressed: manualGoldPrice,
-            child: DisplayText(tr('⚠️ حدّد سعر الذهب لحساب القيمة والربح',
-                '⚠️ Set the gold price to calculate value and profit'))),
+            onPressed: () => refreshMarket(),
+            child: DisplayText(tr('⚠️ حدّث سعر الذهب لحساب القيمة والربح',
+                '⚠️ Refresh the gold price to calculate value and profit'))),
       if (lots.isNotEmpty) ...[
         LayoutBuilder(
             builder: (context, box) => Wrap(spacing: 8, children: [
@@ -407,21 +408,20 @@ extension _GoalsGoldPageSections on _HomeState {
                                 : colors.expense),
                     metric(tr('إجمالي الجرامات', 'Total grams'),
                         '${weight(grams)} ${tr('جم', 'g')}'),
-                    InkWell(
-                        onTap: manualGoldPrice,
-                        child: metric(
-                            tr('سعر اليوم · عيار ٢٤', 'Today’s price · 24K'),
-                            price > 0
-                                ? safeMoney(() => w.toBase(price * 100, 'USD'))
-                                : '—',
-                            color: colors.gold))
+                    // Display only: the price comes from the market update.
+                    metric(
+                        tr('السعر الآن · عيار ٢٤', 'Price now · 24K'),
+                        price > 0
+                            ? safeMoney(() => w.toBase(price * 100, 'USD'))
+                            : '—',
+                        color: colors.gold)
                   ])
                     SizedBox(width: (box.maxWidth - 8) / 2, child: item)
                 ])),
         Row(children: [
           Expanded(
               child: DisplayText(
-                  '${tr('آخر تحديث', 'Last update')}: ${n(w.s['gold']?['ts']) <= 0 ? '—' : DateFormat('dd/MM HH:mm').format(DateTime.fromMillisecondsSinceEpoch(n(w.s['gold']['ts']).toInt()))} · ${w.s['gold']?['source'] ?? ''}',
+                  '${tr('آخر تحديث', 'Last update')}: ${n(w.s['gold']?['ts']) <= 0 ? '—' : DateFormat('dd/MM HH:mm').format(DateTime.fromMillisecondsSinceEpoch(n(w.s['gold']['ts']).toInt()))}${'${w.s['gold']?['source'] ?? ''}'.isEmpty ? '' : ' · ${w.s['gold']['source']}'}',
                   style: TextStyle(fontSize: 11.5, color: colors.muted))),
           ReferenceChoice(
               fontSize: 12,
@@ -445,7 +445,12 @@ extension _GoalsGoldPageSections on _HomeState {
                       onTap: () => refreshView(() => goldKarat = '$k'))
               ])),
         for (final lot in lots.where(
-            (l) => goldKarat == 'all' || '${n(l['k']).toInt()}' == goldKarat))
+            // A karat no longer owned has no chip to turn it off.
+            (l) =>
+                goldKarat == 'all' ||
+                karats.length < 2 ||
+                !karats.any((k) => '$k' == goldKarat) ||
+                '${n(l['k']).toInt()}' == goldKarat))
           Builder(builder: (context) {
             final lotValue = price > 0
                     ? known(() => w.toBase(

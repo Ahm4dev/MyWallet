@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'app_notice.dart';
 import 'engine.dart';
 import 'currency_display.dart';
 import 'voice_engine.dart';
@@ -47,6 +48,29 @@ class _VoiceSheetState extends State<VoiceSheet> {
     super.dispose();
   }
 
+  /// The recognizer reports codes such as error_no_match.
+  String speechError(String code) => switch (code) {
+        'error_no_match' ||
+        'error_speech_timeout' =>
+          tr('لم أسمع كلامًا واضحًا. حاول مرة أخرى.',
+              'I did not hear that clearly. Try again.'),
+        'error_permission' => tr('اسمح للتطبيق باستخدام الميكروفون من إعدادات الهاتف.',
+            'Allow microphone access in the phone settings.'),
+        'error_network' ||
+        'error_network_timeout' ||
+        'error_server' ||
+        'error_server_disconnected' =>
+          tr('تعذر الاتصال بخدمة التعرف على الكلام. تحقق من الإنترنت.',
+              'Could not reach the speech service. Check the connection.'),
+        'error_language_not_supported' ||
+        'error_language_unavailable' =>
+          tr('لغة التعرف المختارة غير متاحة على هذا الهاتف.',
+              'The chosen recognition language is not available on this phone.'),
+        'error_busy' || 'error_client' => tr('خدمة التعرف مشغولة. حاول بعد لحظة.',
+            'The speech service is busy. Try again in a moment.'),
+        _ => code
+      };
+
   Future<void> start() async {
     if (busy) return;
     restart?.cancel();
@@ -65,7 +89,7 @@ class _VoiceSheetState extends State<VoiceSheet> {
           if (!mounted) return;
           setState(() {
             listening = false;
-            error = failure.errorMsg;
+            error = speechError(failure.errorMsg);
           });
           if (prefs['mode'] == 'auto' &&
               !onlineFallback &&
@@ -100,7 +124,7 @@ class _VoiceSheetState extends State<VoiceSheet> {
       if (mounted) {
         setState(() {
           listening = false;
-          error = '$e';
+          error = cleanError(e, english: en);
         });
       }
     }
@@ -264,7 +288,7 @@ class _VoiceSheetState extends State<VoiceSheet> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       DisplayText(
-                                          '${item['date']} · ${item['note'] ?? ''}'),
+                                          '${item['date']} · ${isolateText('${item['note'] ?? ''}')}'),
                                       if (item['dbt'] is Map)
                                         DisplayText(
                                             '${item['dbt']['who'] ?? ''} · ${item['dbt']['kind']}'),

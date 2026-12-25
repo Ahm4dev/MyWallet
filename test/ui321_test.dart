@@ -120,31 +120,29 @@ void main() {
     await done(t);
   });
   testWidgets(
-      'Home divider uses original CSS collapsed 8px gap with savings; progress gap remains 8px without savings',
+      'Reserved savings are a note on the total, apart from the progress bar',
       (t) async {
     final dynamic h = await launch(t);
     final a = (h.w as Wallet).account('a')!;
-    (h.w as Wallet).setSavings(a, 10000, today);
-    h.refreshView(() {});
-    await t.pumpAndSettle();
-    var bottom = t.getBottomLeft(find.byKey(const Key('home-hero-balance'))).dy;
-    expect(
-        t
-                .getTopLeft(find
-                    .descendant(
-                        of: find.byKey(const Key('home-hero-reserve-divider')),
-                        matching: find.byType(DecoratedBox))
-                    .first)
-                .dy -
-            bottom,
-        closeTo(8, .01));
-    (h.w as Wallet).setSavings(a, 0, today);
-    h.refreshView(() {});
-    await t.pumpAndSettle();
-    bottom = t.getBottomLeft(find.byKey(const Key('home-hero-balance'))).dy;
-    expect(
-        t.getTopLeft(find.byKey(const Key('home-hero-progress'))).dy - bottom,
-        closeTo(8, .01));
+    double top(Finder f) => t.getTopLeft(f).dy;
+    double bottom(Finder f) => t.getBottomLeft(f).dy;
+    final balance = find.byKey(const Key('home-hero-balance')),
+        progress = find.byKey(const Key('home-hero-progress')),
+        reserve = find.byKey(const Key('home-hero-reserve'));
+    for (final amount in [10000.0, 0.0]) {
+      (h.w as Wallet).setSavings(a, amount, today);
+      h.refreshView(() {});
+      await t.pumpAndSettle();
+      if (amount == 0) {
+        expect(reserve, findsNothing);
+        expect(top(progress) - bottom(balance), closeTo(8, .01));
+      } else {
+        // Close to the total, clearly apart from the bar.
+        expect(find.textContaining('مجنب للادخار: '), findsWidgets);
+        expect(top(reserve) - bottom(balance), inInclusiveRange(0, 2));
+        expect(top(progress) - bottom(reserve), greaterThanOrEqualTo(14));
+      }
+    }
     await done(t);
   });
   testWidgets(

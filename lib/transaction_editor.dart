@@ -1,5 +1,7 @@
+import 'package:intl/intl.dart' show NumberFormat;
 import 'zero_display.dart';
 import 'package:material_ui/material_ui.dart';
+import 'app_notice.dart';
 import 'engine.dart';
 import 'reference_ui.dart';
 import 'reference_palette.dart';
@@ -78,7 +80,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   /// How often each account was used in the last 180 days, so the most
   /// used accounts come first (prepaid expenses always stay last).
   late final Map<String, int> usage = () {
-    final since = dateKey(walletClock().subtract(const Duration(days: 180)));
+    final since = shiftDate(today, -180);
     final counts = <String, int>{};
     for (final t in w.transactions) {
       if ('${t['date']}'.compareTo(since) < 0) continue;
@@ -121,7 +123,30 @@ class _TransactionEditorState extends State<TransactionEditor> {
               (a['arch'] != 1 && w.balance(a) > 0)))
       .toList();
   bool get fromPrepaid => account?['type'] == 'pre';
-  List<Data> get cats => w.list('cat').where((c) => c['t'] == type).toList();
+
+  /// How often each category was used in the last 180 days, by type.
+  late final Map<String, int> categoryUsage = () {
+    final since = shiftDate(today, -180), counts = <String, int>{};
+    for (final t in w.txView) {
+      if ('${t['date']}'.compareTo(since) < 0 || t['type'] == 'tr' || adj(t)) {
+        continue;
+      }
+      counts.update('${t['type']}|${t['cat']}', (v) => v + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }();
+
+  /// Most used first; the rest in the order set on the categories page.
+  List<Data> get cats {
+    final list = w.list('cat').where((c) => c['t'] == type).toList(),
+        order = {for (var i = 0; i < list.length; i++) list[i]['n']: i};
+    int used(Data c) => categoryUsage['${c['t']}|${c['n']}'] ?? 0;
+    return list
+      ..sort((a, b) {
+        final c = used(b).compareTo(used(a));
+        return c != 0 ? c : order[a['n']]!.compareTo(order[b['n']]!);
+      });
+  }
   void sync([bool rate = true]) {
     // Consuming a prepaid expense is always an expense in its own category.
     if (fromPrepaid && type != 'out') {
@@ -226,6 +251,16 @@ class _TransactionEditorState extends State<TransactionEditor> {
       onHorizontalDragUpdate: (_) {}, child: entryStrip(children));
   Widget row(String label, Widget child) => entryRow(context, label, child);
 
+  /// The balance as the rest of the app writes it: grouped digits, brackets
+  /// for a negative one.
+  String balanceText(Data a) {
+    if (w.s['hide'] == 1) return '••••••';
+    final v = w.balance(a) / 100,
+        text = NumberFormat('#,##0.##', 'en_US').format(v.abs());
+    return '\u2066${v < 0 ? '($text)' : text}\u2069 '
+        '${currencySymbol(a['cur'], english: en)}';
+  }
+
   Widget accountStrip(String k, {bool filter = false}) => strip([
         for (final a in accounts.where((a) =>
             (k != 'to' || a['id'] != values['acc']) &&
@@ -233,7 +268,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
           chip('${a['name']}', values[k] == a['id'], () => select(k, a['id']),
               leading: EntryGlyph(a),
               subtitle: DisplayText(
-                  '${VoiceNumber.format(w.balance(a))} ${currencySymbol(a['cur'], english: en)}',
+                  balanceText(a),
                   style: TextStyle(
                       fontSize: 11,
                       height: 1.3,
@@ -249,7 +284,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w400)),
                 subtitle: DisplayText(
-                    '${widget.categoryName('${a['pcat'] ?? ''}')} · ${VoiceNumber.format(w.balance(a))} ${currencySymbol(a['cur'], english: en)}',
+                    '${widget.categoryName('${a['pcat'] ?? ''}')} · ${balanceText(a)}',
                     style: TextStyle(
                         fontSize: 11,
                         height: 1.3,
@@ -395,7 +430,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
       }
       Navigator.pop(context, out);
     } catch (e) {
-      setState(() => error = '$e');
+      setState(() => error = cleanError(e, english: en));
     }
   }
 
@@ -565,22 +600,20 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                                         tr('تاريخ الحركة',
                                                             'Transaction date')),
                                                     SizedBox(
-                                                        height:
-                                                            EntryMetrics(context)
-                                                                .field,
+                                                        height: EntryMetrics(context).field,
                                                         child: OutlinedButton.icon(
                                                             onPressed: date,
                                                             icon:
                                                                 const Icon(Icons.calendar_today_outlined,
                                                                     size: 18),
-                                                            label: DisplayText(
+                                                            label: FittedBox(fit: BoxFit.scaleDown, child: DisplayText(
                                                                 '${values['date']}',
                                                                 style: const TextStyle(
                                                                     fontSize:
                                                                         14,
                                                                     fontWeight:
                                                                         FontWeight
-                                                                            .w400)),
+                                                                            .w400))),
                                                             style: OutlinedButton.styleFrom(
                                                                 shape: RoundedRectangleBorder(
                                                                     borderRadius:
@@ -599,22 +632,20 @@ class _TransactionEditorState extends State<TransactionEditor> {
                                                         tr('وقت الحركة',
                                                             'Transaction time')),
                                                     SizedBox(
-                                                        height:
-                                                            EntryMetrics(context)
-                                                                .field,
+                                                        height: EntryMetrics(context).field,
                                                         child: OutlinedButton.icon(
                                                             onPressed: time,
                                                             icon:
                                                                 const Icon(Icons.schedule_outlined,
                                                                     size: 18),
-                                                            label: DisplayText(
+                                                            label: FittedBox(fit: BoxFit.scaleDown, child: DisplayText(
                                                                 '${values['tm']}',
                                                                 style: const TextStyle(
                                                                     fontSize:
                                                                         14,
                                                                     fontWeight:
                                                                         FontWeight
-                                                                            .w400)),
+                                                                            .w400))),
                                                             style: OutlinedButton.styleFrom(
                                                                 shape: RoundedRectangleBorder(
                                                                     borderRadius:

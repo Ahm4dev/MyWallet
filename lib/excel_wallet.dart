@@ -9,6 +9,7 @@ import 'theme_names.dart';
 import 'debt_plan.dart';
 import 'integrity.dart';
 import 'original_metadata.dart';
+import 'zakat.dart';
 
 class ExcelLabels {
   final Map<String, String> byId = {};
@@ -81,7 +82,7 @@ class ExcelReferences {
                 'm': 'Monthly',
                 'y': 'Yearly'
               }[r['per']],
-              r['day'] ?? 1,
+              n(r['day']) > 0 ? n(r['day']).toInt() : 1,
               r['note'] ?? ''
             ].join(' — '));
     final reconciled = w.list('rcn')
@@ -172,10 +173,23 @@ class WalletExcel {
     'أقساط المقدم': 'Prepaid installments',
     'أسعار الحركات': 'Transaction exchange rates',
     'سجل تجنيب الادخار': 'Savings history',
+    'الزكاة': 'Zakat',
     'الإعدادات': 'Settings',
     'كروت الرئيسية': 'Home cards',
     'عملات الرئيسية': 'Home currencies',
     'ألوان الأيقونات المحفوظة': 'Saved icon colors'
+  };
+
+  static const zakatItems = {
+    'on': ['احتساب الزكاة', 'Zakat on'],
+    'karat': ['عيار النصاب', 'Nisab karat'],
+    'debts': ['خصم الالتزامات', 'Deduct debts'],
+    'drop': ['نقص النصاب أثناء الحول', 'Below nisab during the year'],
+    'from': ['بداية الاحتساب', 'Count from'],
+    'skip': ['حساب مستثنى', 'Excluded account'],
+    'worn': ['حلي للاستعمال', 'Worn jewellery'],
+    'doubt': ['حق غير مرجو', 'Doubtful receivable'],
+    'pays': ['إخراج زكاة', 'Zakat payment']
   };
 
   static const operations = {
@@ -236,7 +250,14 @@ class WalletExcel {
           ['تكرار الأقساط', 'Installment frequency']
         ],
         // A fully saved account reserves its whole balance.
-        if (name == 'سجل تجنيب الادخار') ['الادخار', 'Savings mode']
+        if (name == 'سجل تجنيب الادخار') ['الادخار', 'Savings mode'],
+        if (name == 'الزكاة') ...[
+          ['البند', 'Item'],
+          ['المرجع', 'Reference'],
+          ['التاريخ', 'Date'],
+          ['المبلغ', 'Amount'],
+          ['العملة', 'Currency']
+        ]
       ];
   static List<String> aliases(dynamic key) =>
       key is List ? List<String>.from(key) : ['$key', english('$key')];
@@ -958,6 +979,38 @@ class WalletExcel {
         ],
         optional: true,
         explicit: true);
+    if (w.s['zakat'] is Map) {
+      final z = w.zakatSettings;
+      String item(String k) => l(zakatItems[k]![0], zakatItems[k]![1]);
+      add(
+          'الزكاة',
+          ['t', 't', 't', 'm', 't'],
+          [
+            for (final k in ['on', 'karat', 'debts', 'drop'])
+              [item(k), '${z[k]}', '', '', ''],
+            [item('from'), '', z['from'], '', ''],
+            for (final x in z['skip'])
+              if (w.account(x) != null)
+                [item('skip'), refs.accountLabel(x), '', '', ''],
+            for (final x in z['worn'])
+              if (refs.gold.byId['$x'] case final label?)
+                [item('worn'), label, '', '', ''],
+            for (final x in z['doubt'])
+              if (refs.debts.byId['$x'] case final label?)
+                [item('doubt'), label, '', '', ''],
+            for (final p in rows(z['pays']))
+              if ('${p['tx'] ?? ''}'.isEmpty ||
+                  refs.transactions.byId['${p['tx']}'] != null)
+                [
+                  item('pays'),
+                  refs.transactions.byId['${p['tx']}'] ?? '',
+                  p['date'],
+                  c(p['amt']),
+                  p['cur']
+                ]
+          ],
+          explicit: true);
+    }
     add('الإعدادات', ['t', 't'], settings(w));
     add(
         'كروت الرئيسية',
@@ -1787,6 +1840,54 @@ class WalletExcel {
         }
       ];
       w.putAccount(a);
+    }
+    final zakatRows = get('الزكاة');
+    if (zakatRows.isNotEmpty) {
+      // Labels are rebuilt from the imported records, now complete.
+      final names = ExcelReferences(w), z = w.zakatSettings;
+      final skip = <String>[], worn = <String>[], doubt = <String>[],
+          pays = <Data>[];
+      for (final r in zakatRows) {
+        final k = zakatItems.entries
+                .where((e) => e.value.map(heading).contains(heading(r[0])))
+                .firstOrNull
+                ?.key,
+            ref = '${r[1]}';
+        if (k == 'on' || k == 'karat') {
+          z[k!] = n(ref).toInt();
+        } else if (k == 'debts' && ['due', 'all', 'none'].contains(ref) ||
+            k == 'drop' && ['break', 'ends'].contains(ref)) {
+          z[k!] = ref;
+        } else if (k == 'from') {
+          z['from'] = date(r[2]);
+        } else if (k == 'skip') {
+          skip.add('${account(ref)['id']}');
+        } else if (k == 'worn' && names.gold.byLabel[ref] != null) {
+          worn.add('${names.gold.byLabel[ref]!['id']}');
+        } else if (k == 'doubt' && names.debts.byLabel[ref] != null) {
+          doubt.add('${names.debts.byLabel[ref]!['id']}');
+        } else if (k == 'pays') {
+          final cur = '${r[4]}'.toUpperCase(),
+              t = names.transactions.byLabel[ref];
+          if (!currencies.contains(cur)) {
+            throw const FormatException('عملة دفعة زكاة غير صالحة');
+          }
+          pays.add({
+            'id': id(),
+            'amt': minor(r[3], cur),
+            'cur': cur,
+            'date': date(r[2]),
+            if (t != null) ...{'tx': t['id'], 'txAmt': n(t['amt'])}
+          });
+        }
+      }
+      s['zakat'] = {
+        ...z,
+        'skip': skip,
+        'worn': worn,
+        'doubt': doubt,
+        'pays': pays
+      };
     }
     final debts_ = w.list('debts');
     for (final d in debts_) {
